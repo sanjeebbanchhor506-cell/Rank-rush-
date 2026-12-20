@@ -30,7 +30,7 @@ jobs:
       - name: Generate Android Files
         run: flutter create --platforms=android --org com.rankrush --project-name rank_rush .
 
-      - name: Configure Maven Mirror
+      - name: Configure Maven Mirror (Settings Level Only)
         run: |
           mkdir -p ~/.gradle/init.d
           cat << 'EOF' > ~/.gradle/init.d/maven-mirror.init.gradle
@@ -43,22 +43,6 @@ jobs:
                       google()
                       mavenCentral()
                   }
-              }
-          }
-          allprojects {
-              buildscript {
-                  repositories {
-                      maven { url 'https://maven.aliyun.com/repository/public' }
-                      maven { url 'https://maven-central.storage-download.googleapis.com/maven2/' }
-                      google()
-                      mavenCentral()
-                  }
-              }
-              repositories {
-                  maven { url 'https://maven.aliyun.com/repository/public' }
-                  maven { url 'https://maven-central.storage-download.googleapis.com/maven2/' }
-                  google()
-                  mavenCentral()
               }
           }
           EOF
