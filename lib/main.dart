@@ -234,8 +234,8 @@ class RankRushStore extends ChangeNotifier {
   double deposit = 0;
   double winnings = 0;
 
-  String currentUid = '1234567890';
-  String currentIgn = 'SANJEEB_BANCHHOR';
+  String currentUid = '';
+  String currentIgn = 'PLAYER';
   String noticeText = 'Notice: Room ID & Password match se 10 minute pehle milega. Support 24/7 active.';
 
   // Payment Settings (Admin editable)
@@ -246,64 +246,11 @@ class RankRushStore extends ChangeNotifier {
   double minWithdraw = 10;
   double maxWithdraw = 10000;
 
-  List<MatchItem> matches = [
-    MatchItem(
-      id: '#340',
-      title: 'FREE FIRE 🏆🏆 DOUBLE MONEY 🏆🏆\nTOURNAMENT TOP 1-15 🔥 TOP 1-50K',
-      game: 'FREE FIRE',
-      mode: 'BR SOLO • FREE FIRE FREE BATTLE ROYALE TOURNAMENT',
-      time: '12:00 AM | 02 SEP',
-      prize: 700,
-      perKill: 15,
-      entryFee: 20,
-      totalSlots: 50,
-      joinedSlots: 0,
-      imageUrl: 'https://images.unsplash.com/photo-1542751371-adc38448a05e?auto=format&fit=crop&w=800&q=80',
-    ),
-    MatchItem(
-      id: '#339',
-      title: 'FREE FIRE SOLO CLASH 🏆\nQUICK MATCH',
-      game: 'FREE FIRE',
-      mode: 'BR SOLO • FREE FIRE BATTLE ROYALE',
-      time: '08:00 PM | 02 SEP',
-      prize: 400,
-      perKill: 10,
-      entryFee: 10,
-      totalSlots: 50,
-      joinedSlots: 12,
-      imageUrl: 'https://images.unsplash.com/photo-1511512578047-dfb367046420?auto=format&fit=crop&w=800&q=80',
-      joinedPlayers: [
-        'SHADOW_KILLER (981234501)',
-        'FF_RAJ_OP (981234502)',
-        'HEADSHOT_99 (981234503)',
-        'PRO_SNIPER (981234504)',
-        'ALPHA_GAMER (981234505)',
-        'RUSH_X (981234506)',
-        'NOOB_MASTER (981234507)',
-        'FF_KING_07 (981234508)',
-        'SNIPE_GOD (981234509)',
-        'CLUTCH_MASTER (981234510)',
-        'BOOYAH_PRO (981234511)',
-        'GLASS_CANNON (981234512)',
-      ],
-    ),
-  ];
+  List<MatchItem> matches = [];
 
-  List<Map<String, dynamic>> weeklyLeaderboard = [
-    {'rank': 1, 'name': 'SHADOW_KILLER', 'kills': 48, 'matches': 6, 'won': '₹1,200'},
-    {'rank': 2, 'name': 'FF_RAJ_OP', 'kills': 41, 'matches': 6, 'won': '₹850'},
-    {'rank': 3, 'name': 'HEADSHOT_99', 'kills': 36, 'matches': 5, 'won': '₹600'},
-    {'rank': 4, 'name': 'PRO_SNIPER', 'kills': 29, 'matches': 5, 'won': '₹400'},
-    {'rank': 5, 'name': 'ALPHA_GAMER', 'kills': 24, 'matches': 4, 'won': '₹250'},
-  ];
+  List<Map<String, dynamic>> weeklyLeaderboard = [];
 
-  List<Map<String, dynamic>> monthlyLeaderboard = [
-    {'rank': 1, 'name': 'FF_RAJ_OP', 'kills': 172, 'matches': 24, 'won': '₹4,500'},
-    {'rank': 2, 'name': 'SHADOW_KILLER', 'kills': 158, 'matches': 22, 'won': '₹3,800'},
-    {'rank': 3, 'name': 'ALPHA_GAMER', 'kills': 130, 'matches': 20, 'won': '₹2,900'},
-    {'rank': 4, 'name': 'HEADSHOT_99', 'kills': 112, 'matches': 18, 'won': '₹2,100'},
-    {'rank': 5, 'name': 'PRO_SNIPER', 'kills': 98, 'matches': 16, 'won': '₹1,500'},
-  ];
+  List<Map<String, dynamic>> monthlyLeaderboard = [];
 
   List<WalletTransaction> transactions = [];
   List<DepositRequest> depositRequests = [];
@@ -318,6 +265,10 @@ class RankRushStore extends ChangeNotifier {
 
   Future<void> init() async {
     final prefs = await SharedPreferences.getInstance();
+    if (prefs.getString('clean_v25') != 'yes') {
+      await prefs.clear();
+      await prefs.setString('clean_v25', 'yes');
+    }
     deposit = prefs.getDouble('deposit') ?? 0;
     winnings = prefs.getDouble('winnings') ?? 0;
     currentIgn = prefs.getString('currentIgn') ?? 'SANJEEB_BANCHHOR';
@@ -974,7 +925,23 @@ class HomeScreen extends StatelessWidget {
           const SizedBox(height: 20),
           const Text('LIVE & UPCOMING MATCHES', style: TextStyle(color: Color(0xFF9CA3AF), fontSize: 12, fontWeight: FontWeight.w800, letterSpacing: 1.3)),
           const SizedBox(height: 10),
-          ...upcoming.map((m) => Padding(padding: const EdgeInsets.only(bottom: 12), child: _buildMiniMatchCard(context, m))),
+          if (upcoming.isEmpty)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(24),
+              decoration: BoxDecoration(color: kCardColor, borderRadius: BorderRadius.circular(16), border: Border.all(color: kBorderColor)),
+              child: const Column(
+                children: [
+                  Icon(Icons.sports_esports_outlined, color: Colors.white24, size: 42),
+                  SizedBox(height: 10),
+                  Text('NO MATCHES YET', style: TextStyle(color: Colors.white70, fontWeight: FontWeight.w900, fontSize: 13)),
+                  SizedBox(height: 4),
+                  Text('Admin Panel se naya match create hone par yahan dikhega.', style: TextStyle(color: Colors.white38, fontSize: 11)),
+                ],
+              ),
+            )
+          else
+            ...upcoming.map((m) => Padding(padding: const EdgeInsets.only(bottom: 12), child: _buildMiniMatchCard(context, m))),
           const SizedBox(height: 8),
           _buildHowItWorks(),
           const SizedBox(height: 20),
@@ -1082,7 +1049,7 @@ class HomeScreen extends StatelessWidget {
           Container(width: 1, height: 30, color: kBorderColor),
           _statItem('50', 'MAX SLOTS', kGreen),
           Container(width: 1, height: 30, color: kBorderColor),
-          _statItem('₹5,000', 'PRIZE POOL', Colors.amber),
+          _statItem('₹0', 'PRIZE POOL', Colors.amber),
         ],
       ),
     );
@@ -1641,13 +1608,27 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
             ),
           ),
           const SizedBox(height: 20),
-          ListView.separated(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: players.length,
-            separatorBuilder: (_, __) => const SizedBox(height: 10),
-            itemBuilder: (context, index) => _buildPlayerRow(players[index]),
-          ),
+          if (players.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 60),
+              child: Column(
+                children: [
+                  Icon(Icons.emoji_events_outlined, size: 72, color: Colors.white12),
+                  SizedBox(height: 16),
+                  Text('NO RANKINGS YET', style: TextStyle(color: Color(0xFF6B7280), fontSize: 16, fontWeight: FontWeight.w900, fontStyle: FontStyle.italic, letterSpacing: 1)),
+                  SizedBox(height: 6),
+                  Text('BE THE FIRST TO DOMINATE THE ARENA', style: TextStyle(color: Colors.white38, fontSize: 11, letterSpacing: 1)),
+                ],
+              ),
+            )
+          else
+            ListView.separated(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: players.length,
+              separatorBuilder: (_, __) => const SizedBox(height: 10),
+              itemBuilder: (context, index) => _buildPlayerRow(players[index]),
+            ),
         ],
       ),
     );
@@ -2215,7 +2196,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           const SizedBox(height: 14),
           Text(appStore.currentIgn, style: const TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w900, letterSpacing: 0.8)),
           const SizedBox(height: 4),
-          const Text('SANJEEBBANCHHOR506@GMAIL.COM', style: TextStyle(color: Color(0xFF6B7280), fontSize: 10, fontWeight: FontWeight.w600)),
+          Text(appStore.currentUid.isEmpty ? 'UID NOT LINKED' : 'UID: \${appStore.currentUid}', style: const TextStyle(color: Color(0xFF6B7280), fontSize: 10, fontWeight: FontWeight.w600)),
           const SizedBox(height: 22),
           Row(
             children: [
