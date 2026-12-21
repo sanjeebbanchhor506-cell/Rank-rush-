@@ -52,6 +52,9 @@ jobs:
           sed -i 's/@android:color\/white/#070709/g' android/app/src/main/res/drawable/launch_background.xml || true
           sed -i 's/@android:color\/white/#070709/g' android/app/src/main/res/drawable-v21/launch_background.xml || true
 
+      - name: Install ImageMagick
+        run: sudo apt-get update && sudo apt-get install -y imagemagick
+
       - name: Generate Custom App Icon
         run: |
           mkdir -p assets
