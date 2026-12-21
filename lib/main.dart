@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -1959,7 +1960,7 @@ class WalletScreen extends StatelessWidget {
             width: double.infinity,
             height: 54,
             child: ElevatedButton.icon(
-              onPressed: () => _showAddCashDialog(context),
+              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AddCashScreen())),
               icon: const Icon(Icons.add, color: Colors.black, size: 20),
               label: const Text('ADD CASH (UPI / QR)', style: TextStyle(color: Colors.black, fontWeight: FontWeight.w900, fontSize: 14, letterSpacing: 1)),
               style: ElevatedButton.styleFrom(backgroundColor: Colors.white, foregroundColor: Colors.black, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
@@ -2868,6 +2869,293 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
         labelStyle: const TextStyle(color: Colors.white60, fontSize: 12),
         enabledBorder: const OutlineInputBorder(borderSide: BorderSide(color: kBorderColor)),
         focusedBorder: const OutlineInputBorder(borderSide: BorderSide(color: kPurpleLight)),
+      ),
+    );
+  }
+}
+
+// ==================== FULL SCREEN ADD CASH ====================
+class AddCashScreen extends StatefulWidget {
+  const AddCashScreen({super.key});
+
+  @override
+  State<AddCashScreen> createState() => _AddCashScreenState();
+}
+
+class _AddCashScreenState extends State<AddCashScreen> {
+  final amountCtrl = TextEditingController(text: '50');
+  final utrCtrl = TextEditingController();
+  double selectedAmount = 50;
+
+  Future<void> _openUpiApp() async {
+    final amt = double.tryParse(amountCtrl.text) ?? selectedAmount;
+    if (amt < appStore.minDeposit || amt > appStore.maxDeposit) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Amount ₹${appStore.minDeposit.toStringAsFixed(0)} se ₹${appStore.maxDeposit.toStringAsFixed(0)} ke beech hona chahiye'),
+          backgroundColor: kRed,
+        ),
+      );
+      return;
+    }
+    final upiUrl =
+        'upi://pay?pa=${Uri.encodeComponent(appStore.adminUpiId)}&pn=Rank%20Rush&am=${amt.toStringAsFixed(2)}&cu=INR';
+    try {
+      final ok = await launchUrl(Uri.parse(upiUrl), mode: LaunchMode.externalApplication);
+      if (!ok) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('UPI App nahi mila! Niche QR scan karein ya UPI ID copy karein.'), backgroundColor: kRed),
+          );
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('UPI App open nahi hua! QR scan karein ya UPI ID copy karein.'), backgroundColor: kRed),
+        );
+      }
+    }
+  }
+
+  void _submitRequest() {
+    final amt = double.tryParse(amountCtrl.text) ?? selectedAmount;
+    final err = appStore.submitDepositRequest(amt, utrCtrl.text);
+    if (err == null) {
+      Navigator.pop(context);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Deposit Request Submitted! Admin UTR verify karke coins add karega.'),
+          backgroundColor: kGreen,
+        ),
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(err), backgroundColor: kRed),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final amt = double.tryParse(amountCtrl.text) ?? selectedAmount;
+    final qrUrl =
+        'https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${Uri.encodeComponent("upi://pay?pa=${appStore.adminUpiId}&pn=RankRush&am=${amt.toStringAsFixed(0)}&cu=INR")}';
+
+    return Scaffold(
+      backgroundColor: kBgColor,
+      appBar: AppBar(
+        backgroundColor: kCardColor,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back, color: Colors.white),
+          onPressed: () => Navigator.pop(context),
+        ),
+        title: const Text('ADD CASH', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 17)),
+      ),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // 1. AMOUNT SELECTION
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(color: kCardColor, borderRadius: BorderRadius.circular(16), border: Border.all(color: kBorderColor)),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('1. SELECT AMOUNT', style: TextStyle(color: kPurpleLight, fontWeight: FontWeight.w900, fontSize: 12, letterSpacing: 1)),
+                  const SizedBox(height: 4),
+                  Text('Min ₹${appStore.minDeposit.toStringAsFixed(0)} • Max ₹${appStore.maxDeposit.toStringAsFixed(0)}', style: const TextStyle(color: Colors.white60, fontSize: 11)),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [10, 20, 50, 100, 200, 500, 1000].map((v) {
+                      final sel = selectedAmount == v.toDouble();
+                      return GestureDetector(
+                        onTap: () {
+                          setState(() {
+                            selectedAmount = v.toDouble();
+                            amountCtrl.text = v.toString();
+                          });
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                          decoration: BoxDecoration(
+                            color: sel ? kPurple : kBgColor,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: sel ? kPurpleLight : kBorderColor),
+                          ),
+                          child: Text('₹$v', style: TextStyle(color: sel ? Colors.white : Colors.white70, fontWeight: FontWeight.bold)),
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: amountCtrl,
+                    keyboardType: TextInputType.number,
+                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18),
+                    onChanged: (v) {
+                      final d = double.tryParse(v);
+                      if (d != null) setState(() => selectedAmount = d);
+                    },
+                    decoration: const InputDecoration(
+                      labelText: 'Enter Custom Amount (₹)',
+                      labelStyle: TextStyle(color: Colors.white70),
+                      prefixText: '₹ ',
+                      prefixStyle: TextStyle(color: kGreen, fontSize: 18, fontWeight: FontWeight.bold),
+                      enabledBorder: OutlineInputBorder(borderSide: BorderSide(color: kBorderColor)),
+                      focusedBorder: OutlineInputBorder(borderSide: BorderSide(color: kPurpleLight)),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+
+            // 2. PAY VIA UPI APP / QR / UPI ID
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(color: kCardColor, borderRadius: BorderRadius.circular(16), border: Border.all(color: kBorderColor)),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('2. PAYMENT (UPI APP / QR / UPI ID)', style: TextStyle(color: kPurpleLight, fontWeight: FontWeight.w900, fontSize: 12, letterSpacing: 1)),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 54,
+                    child: ElevatedButton.icon(
+                      onPressed: _openUpiApp,
+                      icon: const Icon(Icons.open_in_new, color: Colors.black),
+                      label: Text(
+                        'PAY ₹${amt.toStringAsFixed(0)} VIA UPI APP',
+                        style: const TextStyle(color: Colors.black, fontWeight: FontWeight.w900, fontSize: 14),
+                      ),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: kGreen,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  const Center(
+                    child: Text('PhonePe / GPay / Paytm installed ho toh seedha khul jayega', style: TextStyle(color: Colors.white54, fontSize: 10)),
+                  ),
+                  const SizedBox(height: 16),
+                  const Divider(color: kBorderColor),
+                  const SizedBox(height: 12),
+                  const Text('OR SCAN QR / COPY UPI ID', style: TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 10),
+                  Center(
+                    child: Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14)),
+                      child: Image.network(
+                        qrUrl,
+                        height: 190,
+                        width: 190,
+                        errorBuilder: (_, __, ___) => Container(
+                          height: 190,
+                          width: 190,
+                          alignment: Alignment.center,
+                          color: Colors.white,
+                          child: const Text('QR Load Failed\nUse UPI ID below', textAlign: TextAlign.center, style: TextStyle(color: Colors.black54, fontSize: 11)),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Center(
+                    child: Text(
+                      'Scan to pay ₹${amt.toStringAsFixed(0)}',
+                      style: const TextStyle(color: kGreen, fontSize: 12, fontWeight: FontWeight.bold),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                    decoration: BoxDecoration(color: kBgColor, borderRadius: BorderRadius.circular(12), border: Border.all(color: kBorderColor)),
+                    child: Row(
+                      children: [
+                        const Text('Admin UPI ID: ', style: TextStyle(color: Colors.white70, fontSize: 12)),
+                        Expanded(
+                          child: Text(
+                            appStore.adminUpiId,
+                            style: const TextStyle(color: kPurpleLight, fontWeight: FontWeight.bold, fontSize: 13),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        GestureDetector(
+                          onTap: () {
+                            Clipboard.setData(ClipboardData(text: appStore.adminUpiId));
+                            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('UPI ID Copied!')));
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                            decoration: BoxDecoration(color: kPurple, borderRadius: BorderRadius.circular(8)),
+                            child: const Row(
+                              children: [
+                                Icon(Icons.copy, color: Colors.white, size: 14),
+                                SizedBox(width: 4),
+                                Text('COPY', style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+
+            // 3. UTR / REF NO
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(color: kCardColor, borderRadius: BorderRadius.circular(16), border: Border.all(color: kBorderColor)),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('3. ENTER UTR / TRANSACTION ID', style: TextStyle(color: kPurpleLight, fontWeight: FontWeight.w900, fontSize: 12, letterSpacing: 1)),
+                  const SizedBox(height: 6),
+                  const Text('Payment karne ke baad Payment App me 12-digit UTR / Ref No. milega, wo yahan daalein.', style: TextStyle(color: Colors.white60, fontSize: 11)),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: utrCtrl,
+                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                    decoration: const InputDecoration(
+                      labelText: 'UTR / Transaction ID',
+                      labelStyle: TextStyle(color: Colors.white70),
+                      hintText: 'e.g. 123456789012',
+                      hintStyle: TextStyle(color: Colors.white30),
+                      enabledBorder: OutlineInputBorder(borderSide: BorderSide(color: kBorderColor)),
+                      focusedBorder: OutlineInputBorder(borderSide: BorderSide(color: kPurpleLight)),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 54,
+                    child: ElevatedButton(
+                      onPressed: _submitRequest,
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: kPurple,
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                      ),
+                      child: const Text('SUBMIT DEPOSIT REQUEST', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 14, letterSpacing: 1)),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 20),
+          ],
+        ),
       ),
     );
   }

@@ -30,6 +30,23 @@ jobs:
       - name: Generate Android Files
         run: flutter create --platforms=android --org com.rankrush --project-name rank_rush .
 
+      - name: Set App Name, Dark Splash and UPI Queries
+        run: |
+          sed -i 's/android:label="rank_rush"/android:label="Rank Rush"/g' android/app/src/main/AndroidManifest.xml
+          sed -i 's|</manifest>|    <queries><intent><action android:name="android.intent.action.VIEW" /><data android:scheme="upi" /></intent></queries>\n</manifest>|g' android/app/src/main/AndroidManifest.xml
+          sed -i 's/@android:color\/white/#070709/g' android/app/src/main/res/drawable/launch_background.xml || true
+          sed -i 's/@android:color\/white/#070709/g' android/app/src/main/res/drawable-v21/launch_background.xml || true
+
+      - name: Generate Custom App Icon
+        run: |
+          mkdir -p assets
+          convert -size 512x512 xc:'#070709' \
+            -fill '#1E1B4B' -draw "roundrectangle 36,36 476,476 90,90" \
+            -stroke '#A855F7' -strokewidth 18 -fill none -draw "roundrectangle 36,36 476,476 90,90" \
+            -fill '#A855F7' -gravity center -font DejaVu-Sans-Bold -pointsize 150 -annotate +0-30 "RR" \
+            -fill '#FFFFFF' -gravity center -font DejaVu-Sans-Bold -pointsize 46 -annotate +0+110 "RANK RUSH" \
+            assets/icon.png
+
       - name: Configure Maven Mirror (Settings Level Only)
         run: |
           mkdir -p ~/.gradle/init.d
@@ -49,6 +66,9 @@ jobs:
 
       - name: Get Dependencies
         run: flutter pub get
+
+      - name: Apply Launcher Icons
+        run: dart run flutter_launcher_icons
 
       - name: Build Release APK
         run: flutter build apk --release
