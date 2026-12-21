@@ -30,10 +30,25 @@ jobs:
       - name: Generate Android Files
         run: flutter create --platforms=android --org com.rankrush --project-name rank_rush .
 
-      - name: Set App Name, Dark Splash and UPI Queries
+      - name: Set App Name, compileSdk 35, minSdk 21 and UPI Queries
         run: |
           sed -i 's/android:label="rank_rush"/android:label="Rank Rush"/g' android/app/src/main/AndroidManifest.xml
-          sed -i 's|</manifest>|    <queries><intent><action android:name="android.intent.action.VIEW" /><data android:scheme="upi" /></intent></queries>\n</manifest>|g' android/app/src/main/AndroidManifest.xml
+          sed -i 's/compileSdkVersion 34/compileSdkVersion 35/g' android/app/build.gradle || true
+          sed -i 's/minSdkVersion flutter.minSdkVersion/minSdkVersion 21/g' android/app/build.gradle || true
+          python3 -c "
+          from pathlib import Path
+          p = Path('android/app/src/main/AndroidManifest.xml')
+          s = p.read_text()
+          if '<queries>' not in s:
+              s = s.replace('</manifest>', '''    <queries>
+                      <intent>
+                          <action android:name=\"android.intent.action.VIEW\" />
+                          <data android:scheme=\"upi\" />
+                      </intent>
+                  </queries>
+              </manifest>''')
+              p.write_text(s)
+          "
           sed -i 's/@android:color\/white/#070709/g' android/app/src/main/res/drawable/launch_background.xml || true
           sed -i 's/@android:color\/white/#070709/g' android/app/src/main/res/drawable-v21/launch_background.xml || true
 
