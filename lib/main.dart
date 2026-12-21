@@ -2196,7 +2196,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           const SizedBox(height: 14),
           Text(appStore.currentIgn, style: const TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w900, letterSpacing: 0.8)),
           const SizedBox(height: 4),
-          Text(appStore.currentUid.isEmpty ? 'UID NOT LINKED' : 'UID: \${appStore.currentUid}', style: const TextStyle(color: Color(0xFF6B7280), fontSize: 10, fontWeight: FontWeight.w600)),
+          Text(appStore.currentUid.isEmpty ? 'UID NOT LINKED' : 'UID: ${appStore.currentUid}', style: const TextStyle(color: Color(0xFF6B7280), fontSize: 10, fontWeight: FontWeight.w600)),
           const SizedBox(height: 22),
           Row(
             children: [
