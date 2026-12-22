@@ -448,7 +448,14 @@ class RankRushStore extends ChangeNotifier {
     }
   }
 
-  Future<void> declareMatchResult({required String matchId, required String playerName, required int kills, required double prizeMoney, required bool isWeekly}) async {
+  Future<void> declareMatchResult({
+    required String matchId,
+    required String playerName,
+    required String playerFfUid,
+    required int kills,
+    required double prizeMoney,
+    required bool isWeekly,
+  }) async {
     final list = List<Map<String, dynamic>>.from(isWeekly ? weeklyLeaderboard : monthlyLeaderboard);
     bool found = false;
     for (final p in list) {
@@ -460,22 +467,57 @@ class RankRushStore extends ChangeNotifier {
         break;
       }
     }
-    if (!found) list.add({'rank': list.length + 1, 'name': playerName.toUpperCase(), 'kills': kills, 'matches': 1, 'won': '₹${prizeMoney.toStringAsFixed(0)}'});
+    if (!found) {
+      list.add({
+        'rank': list.length + 1,
+        'name': playerName.toUpperCase(),
+        'kills': kills,
+        'matches': 1,
+        'won': '₹${prizeMoney.toStringAsFixed(0)}',
+      });
+    }
     list.sort((a, b) => (b['kills'] as int).compareTo(a['kills'] as int));
-    for (int i = 0; i < list.length; i++) { list[i]['rank'] = i + 1; }
+    for (int i = 0; i < list.length; i++) {
+      list[i]['rank'] = i + 1;
+    }
 
     await _db.collection('settings').doc('global').set({
       if (isWeekly) 'weeklyLeaderboard': list else 'monthlyLeaderboard': list,
     }, SetOptions(merge: true));
 
-    // Update matching user in users collection
+    Map<String, dynamic>? targetUser;
     for (final u in allUsers) {
-      if ((u['name'] ?? '').toString().toUpperCase() == playerName.toUpperCase()) {
-        await _db.collection('users').doc(u['docId']).update({'userKills': FieldValue.increment(kills), if (prizeMoney > 0) 'winnings': FieldValue.increment(prizeMoney)});
-        if (prizeMoney > 0) {
-          await _db.collection('transactions').add(WalletTransaction(authUid: u['docId'], userIgn: playerName, type: 'PRIZE', amount: prizeMoney, status: 'SUCCESS', date: _nowStr(), remark: 'Match $matchId Prize ($kills Kills)', timestamp: DateTime.now().millisecondsSinceEpoch).toMap());
-        }
+      if (playerFfUid.trim().isNotEmpty && (u['ffUid'] ?? '').toString().trim() == playerFfUid.trim()) {
+        targetUser = u;
         break;
+      }
+    }
+    if (targetUser == null) {
+      for (final u in allUsers) {
+        if ((u['name'] ?? '').toString().toUpperCase() == playerName.toUpperCase()) {
+          targetUser = u;
+          break;
+        }
+      }
+    }
+
+    if (targetUser != null) {
+      final targetDocId = targetUser['docId'];
+      await _db.collection('users').doc(targetDocId).update({
+        'userKills': FieldValue.increment(kills),
+        if (prizeMoney > 0) 'winnings': FieldValue.increment(prizeMoney),
+      });
+      if (prizeMoney > 0) {
+        await _db.collection('transactions').add(WalletTransaction(
+          authUid: targetDocId,
+          userIgn: playerName,
+          type: 'PRIZE',
+          amount: prizeMoney,
+          status: 'SUCCESS',
+          date: _nowStr(),
+          remark: 'Match $matchId Prize ($kills Kills)',
+          timestamp: DateTime.now().millisecondsSinceEpoch,
+        ).toMap());
       }
     }
   }
@@ -2178,44 +2220,129 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
   }
 
   void _showResultDialog(MatchItem m) {
-    final nameCtrl = TextEditingController();
+    if (m.joinedPlayers.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Abhi kisi ne is match me join nahi kiya! Pehle players join karein.'),
+          backgroundColor: kRed,
+        ),
+      );
+      return;
+    }
+
+    String selectedPlayer = m.joinedPlayers.first;
     final killsCtrl = TextEditingController();
     final prizeCtrl = TextEditingController(text: m.prize.toStringAsFixed(0));
     bool weekly = true;
+
     showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setS) => AlertDialog(
           backgroundColor: kCardColor,
-          title: Text('Declare Winner / Kills (${m.id})', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15)),
+          title: Text('Declare Result (${m.id})', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15)),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                TextField(controller: nameCtrl, style: const TextStyle(color: Colors.white), decoration: const InputDecoration(labelText: 'Player Name', labelStyle: TextStyle(color: Colors.white70))),
-                const SizedBox(height: 8),
-                TextField(controller: killsCtrl, keyboardType: TextInputType.number, style: const TextStyle(color: Colors.white), decoration: const InputDecoration(labelText: 'Kills', labelStyle: TextStyle(color: Colors.white70))),
-                const SizedBox(height: 8),
-                TextField(controller: prizeCtrl, keyboardType: TextInputType.number, style: const TextStyle(color: Colors.white), decoration: const InputDecoration(labelText: 'Manual Prize Amount ₹', labelStyle: TextStyle(color: Colors.white70))),
+                const Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text('Select Joined Player:', style: TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.bold)),
+                ),
+                const SizedBox(height: 6),
+                DropdownButtonFormField<String>(
+                  value: selectedPlayer,
+                  isExpanded: true,
+                  dropdownColor: kCardColor,
+                  style: const TextStyle(color: Colors.white, fontSize: 13),
+                  decoration: const InputDecoration(
+                    enabledBorder: OutlineInputBorder(borderSide: BorderSide(color: kBorderColor)),
+                    focusedBorder: OutlineInputBorder(borderSide: BorderSide(color: kPurpleLight)),
+                  ),
+                  items: m.joinedPlayers.map((p) {
+                    return DropdownMenuItem<String>(
+                      value: p,
+                      child: Text(p, overflow: TextOverflow.ellipsis),
+                    );
+                  }).toList(),
+                  onChanged: (v) => setS(() => selectedPlayer = v!),
+                ),
                 const SizedBox(height: 10),
-                Row(children: [const Text('Weekly? ', style: TextStyle(color: Colors.white70, fontSize: 12)), Switch(value: weekly, activeColor: kPurpleLight, onChanged: (v) => setS(() => weekly = v))]),
+                TextField(
+                  controller: killsCtrl,
+                  keyboardType: TextInputType.number,
+                  style: const TextStyle(color: Colors.white),
+                  decoration: const InputDecoration(
+                    labelText: 'Kills',
+                    labelStyle: TextStyle(color: Colors.white70),
+                    enabledBorder: OutlineInputBorder(borderSide: BorderSide(color: kBorderColor)),
+                    focusedBorder: OutlineInputBorder(borderSide: BorderSide(color: kPurpleLight)),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: prizeCtrl,
+                  keyboardType: TextInputType.number,
+                  style: const TextStyle(color: Colors.white),
+                  decoration: const InputDecoration(
+                    labelText: 'Prize Amount ₹',
+                    labelStyle: TextStyle(color: Colors.white70),
+                    enabledBorder: OutlineInputBorder(borderSide: BorderSide(color: kBorderColor)),
+                    focusedBorder: OutlineInputBorder(borderSide: BorderSide(color: kPurpleLight)),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    const Text('Weekly Leaderboard? ', style: TextStyle(color: Colors.white70, fontSize: 12)),
+                    Switch(
+                      value: weekly,
+                      activeColor: kPurpleLight,
+                      onChanged: (v) => setS(() => weekly = v),
+                    ),
+                  ],
+                ),
               ],
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('CANCEL', style: TextStyle(color: Colors.white54))),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('CANCEL', style: TextStyle(color: Colors.white54)),
+            ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(backgroundColor: kGreen),
               onPressed: () async {
                 int k = int.tryParse(killsCtrl.text) ?? 0;
                 double p = double.tryParse(prizeCtrl.text) ?? 0;
-                if (nameCtrl.text.trim().isNotEmpty) {
-                  await appStore.declareMatchResult(matchId: m.id, playerName: nameCtrl.text.trim(), kills: k, prizeMoney: p, isWeekly: weekly);
+
+                String ign = selectedPlayer;
+                String ffUid = '';
+                final idx = selectedPlayer.lastIndexOf(' (');
+                if (idx > 0 && selectedPlayer.endsWith(')')) {
+                  ign = selectedPlayer.substring(0, idx).trim();
+                  ffUid = selectedPlayer.substring(idx + 2, selectedPlayer.length - 1).trim();
                 }
+
+                await appStore.declareMatchResult(
+                  matchId: m.id,
+                  playerName: ign,
+                  playerFfUid: ffUid,
+                  kills: k,
+                  prizeMoney: p,
+                  isWeekly: weekly,
+                );
+
                 if (!ctx.mounted) return;
                 Navigator.pop(ctx);
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text('Result Updated for $ign ($k Kills, ₹${p.toStringAsFixed(0)})!'),
+                    backgroundColor: kGreen,
+                  ),
+                );
               },
-              child: const Text('UPDATE', style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
+              child: const Text('UPDATE RESULT', style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
             ),
           ],
         ),
