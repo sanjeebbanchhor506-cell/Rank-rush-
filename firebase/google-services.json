@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "328855026474",
+    "project_id": "rank-rush-8bc83",
+    "storage_bucket": "rank-rush-8bc83.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:328855026474:android:77f84ecd16d696bdd3bc53",
+        "android_client_info": {
+          "package_name": "com.rankrush.rank_rush"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBavRb1Ks0osWgLud_T1HGiYhLFXflwwDo"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
