@@ -2432,6 +2432,11 @@ class AdminPanelScreen extends StatefulWidget {
 
 class _AdminPanelScreenState extends State<AdminPanelScreen>
     with SingleTickerProviderStateMixin {
+  final pinCtrl = TextEditingController(text: appStore.adminPin);
+  final waCtrl = TextEditingController(text: appStore.supportWhatsapp);
+  final tgCtrl = TextEditingController(text: appStore.supportTelegram);
+  final emailCtrl = TextEditingController(text: appStore.supportEmail);
+
   late TabController _tabController;
 
   // Match Create Controllers
