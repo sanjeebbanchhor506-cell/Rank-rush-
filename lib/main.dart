@@ -169,6 +169,9 @@ class RankRushStore extends ChangeNotifier {
   List<WithdrawRequest> withdrawRequests = [];
   List<Map<String, dynamic>> allUsers = [];
 
+  static const String masterAdminPhone = '7855814541';
+  bool get isAdmin => currentPhone.trim() == masterAdminPhone;
+
   int currentTabIndex = 0;
   void setTab(int i) { currentTabIndex = i; notifyListeners(); }
 
@@ -2060,6 +2063,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
   int _secretTapCount = 0;
 
   void _onSecretFooterTap() {
+    if (!appStore.isAdmin) {
+      _secretTapCount = 0;
+      return;
+    }
     _secretTapCount++;
     if (_secretTapCount >= 5) { _secretTapCount = 0; _askAdminPin(); }
     else if (_secretTapCount >= 3) {
@@ -2068,6 +2075,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   void _askAdminPin() {
+    if (!appStore.isAdmin) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Access Denied: Admin Only!'), backgroundColor: kRed),
+      );
+      return;
+    }
     final pinCtrl = TextEditingController();
     showDialog(
       context: context,
@@ -2264,7 +2277,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
           children: [
             TextField(controller: nCtrl, style: const TextStyle(color: Colors.white), decoration: const InputDecoration(labelText: 'Player Name', labelStyle: TextStyle(color: Colors.white70))),
             const SizedBox(height: 8),
-            TextField(controller: pCtrl, keyboardType: TextInputType.phone, style: const TextStyle(color: Colors.white), decoration: const InputDecoration(labelText: 'Phone Number', labelStyle: TextStyle(color: Colors.white70))),
+            TextField(
+              controller: pCtrl,
+              readOnly: true,
+              style: const TextStyle(color: Colors.white54),
+              decoration: const InputDecoration(
+                labelText: 'Phone Number (Locked)',
+                labelStyle: TextStyle(color: Colors.white70),
+                helperText: 'Phone number login ke waqt fix hota hai',
+                helperStyle: TextStyle(color: Colors.white38, fontSize: 10),
+              ),
+            ),
             const SizedBox(height: 8),
             TextField(controller: uCtrl, keyboardType: TextInputType.number, style: const TextStyle(color: Colors.white), decoration: const InputDecoration(labelText: 'Free Fire UID', labelStyle: TextStyle(color: Colors.white70))),
           ],
@@ -2963,6 +2986,21 @@ class _AdminPanelScreenState extends State<AdminPanelScreen>
 
   @override
   Widget build(BuildContext context) {
+    if (!appStore.isAdmin) {
+      return Scaffold(
+        backgroundColor: kBgColor,
+        appBar: AppBar(
+          backgroundColor: kCardColor,
+          title: const Text('ACCESS DENIED', style: TextStyle(color: kRed, fontWeight: FontWeight.w900, fontSize: 16)),
+        ),
+        body: const Center(
+          child: Text(
+            'Sirf Admin account hi ye panel khol sakta hai.',
+            style: TextStyle(color: Colors.white70, fontSize: 13),
+          ),
+        ),
+      );
+    }
     final pendingDeposits = appStore.depositRequests.where((e) => e.status == 'PENDING').length;
     final pendingWithdraws = appStore.withdrawRequests.where((e) => e.status == 'PENDING').length;
 
