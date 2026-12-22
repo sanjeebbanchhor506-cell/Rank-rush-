@@ -560,6 +560,32 @@ class RankRushStore extends ChangeNotifier {
     notifyListeners();
   }
 
+
+  void updateMatch(
+    MatchItem match, {
+    required String title,
+    required String game,
+    required String mode,
+    required String time,
+    required double prize,
+    required double perKill,
+    required double entryFee,
+    required String imageUrl,
+    required int totalSlots,
+  }) {
+    match.title = title;
+    match.game = game;
+    match.mode = mode;
+    match.time = time;
+    match.prize = prize;
+    match.perKill = perKill;
+    match.entryFee = entryFee;
+    match.imageUrl = imageUrl;
+    match.totalSlots = totalSlots;
+    _save();
+    notifyListeners();
+  }
+
   void updateRoomDetails(MatchItem match, String roomId, String roomPass) {
     match.roomId = roomId;
     match.roomPass = roomPass;
@@ -1090,7 +1116,7 @@ class HomeScreen extends StatelessWidget {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     _miniDetail('PRIZE', '₹${m.prize.toStringAsFixed(0)}', kGreen),
-                    _miniDetail('KILL', '₹${m.perKill.toStringAsFixed(0)}', Colors.amber),
+                    _miniDetail('PER KILL', '₹${m.perKill.toStringAsFixed(0)}', Colors.amber),
                     _miniDetail('ENTRY', '₹${m.entryFee.toStringAsFixed(0)}', kPurpleLight),
                     _miniDetail('SLOTS', '${m.joinedSlots}/${m.totalSlots}', Colors.white),
                   ],
@@ -1282,7 +1308,7 @@ class GameScreen extends StatefulWidget {
 class _GameScreenState extends State<GameScreen> {
   String selectedGame = 'ALL GAMES';
   String selectedStatus = 'UPCOMING';
-  final List<String> games = ['ALL GAMES', 'BGMI', 'FREE FIRE', 'COD MOBILE'];
+  final List<String> games = ['ALL GAMES'];
 
   @override
   Widget build(BuildContext context) {
@@ -1449,7 +1475,7 @@ class _GameScreenState extends State<GameScreen> {
                   mainAxisAlignment: MainAxisAlignment.spaceAround,
                   children: [
                     _statCol('PRIZE', '₹${m.prize.toStringAsFixed(0)}', kGreen),
-                    _statCol('KILL', '₹${m.perKill.toStringAsFixed(0)}', Colors.amber),
+                    _statCol('PER KILL', '₹${m.perKill.toStringAsFixed(0)}', Colors.amber),
                     _statCol('ENTRY', '₹${m.entryFee.toStringAsFixed(0)}', kPurpleLight),
                   ],
                 ),
@@ -2371,6 +2397,96 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     );
   }
 
+
+  void _showEditMatchDialog(MatchItem m) {
+    final eTitle = TextEditingController(text: m.title);
+    final eImage = TextEditingController(text: m.imageUrl);
+    final eTime = TextEditingController(text: m.time);
+    final ePrize = TextEditingController(text: m.prize.toStringAsFixed(0));
+    final eKill = TextEditingController(text: m.perKill.toStringAsFixed(0));
+    final eEntry = TextEditingController(text: m.entryFee.toStringAsFixed(0));
+    final eSlots = TextEditingController(text: m.totalSlots.toString());
+    String eGame = ['FREE FIRE', 'BGMI', 'COD MOBILE'].contains(m.game) ? m.game : 'FREE FIRE';
+    String eMode = m.mode.split(' • ').first;
+    if (!['BR SOLO', 'BR DUO', 'BR SQUAD'].contains(eMode)) eMode = 'BR SOLO';
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setS) => AlertDialog(
+          backgroundColor: kCardColor,
+          title: Text('Edit Match ${m.id}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(controller: eTitle, style: const TextStyle(color: Colors.white), decoration: const InputDecoration(labelText: 'Match Title', labelStyle: TextStyle(color: Colors.white70))),
+                const SizedBox(height: 8),
+                TextField(controller: eImage, style: const TextStyle(color: Colors.white), decoration: const InputDecoration(labelText: 'Photo / Banner URL', labelStyle: TextStyle(color: Colors.white70))),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  value: eGame,
+                  dropdownColor: kCardColor,
+                  style: const TextStyle(color: Colors.white),
+                  decoration: const InputDecoration(labelText: 'Game', labelStyle: TextStyle(color: Colors.white70)),
+                  items: ['FREE FIRE', 'BGMI', 'COD MOBILE'].map((g) => DropdownMenuItem(value: g, child: Text(g))).toList(),
+                  onChanged: (v) => setS(() => eGame = v!),
+                ),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  value: eMode,
+                  dropdownColor: kCardColor,
+                  style: const TextStyle(color: Colors.white),
+                  decoration: const InputDecoration(labelText: 'Mode', labelStyle: TextStyle(color: Colors.white70)),
+                  items: ['BR SOLO', 'BR DUO', 'BR SQUAD'].map((g) => DropdownMenuItem(value: g, child: Text(g))).toList(),
+                  onChanged: (v) => setS(() => eMode = v!),
+                ),
+                const SizedBox(height: 8),
+                TextField(controller: eTime, style: const TextStyle(color: Colors.white), decoration: const InputDecoration(labelText: 'Date & Time', labelStyle: TextStyle(color: Colors.white70))),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(child: TextField(controller: ePrize, keyboardType: TextInputType.number, style: const TextStyle(color: Colors.white), decoration: const InputDecoration(labelText: 'Prize ₹', labelStyle: TextStyle(color: Colors.white70)))),
+                    const SizedBox(width: 6),
+                    Expanded(child: TextField(controller: eKill, keyboardType: TextInputType.number, style: const TextStyle(color: Colors.white), decoration: const InputDecoration(labelText: 'Per Kill ₹', labelStyle: TextStyle(color: Colors.white70)))),
+                    const SizedBox(width: 6),
+                    Expanded(child: TextField(controller: eEntry, keyboardType: TextInputType.number, style: const TextStyle(color: Colors.white), decoration: const InputDecoration(labelText: 'Entry ₹', labelStyle: TextStyle(color: Colors.white70)))),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                TextField(controller: eSlots, keyboardType: TextInputType.number, style: const TextStyle(color: Colors.white), decoration: const InputDecoration(labelText: 'Max Slots (50)', labelStyle: TextStyle(color: Colors.white70))),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('CANCEL', style: TextStyle(color: Colors.white54))),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: kPurple),
+              onPressed: () {
+                if (eTitle.text.trim().isEmpty) return;
+                appStore.updateMatch(
+                  m,
+                  title: eTitle.text.trim(),
+                  game: eGame,
+                  mode: '$eMode • $eGame BATTLE ROYALE TOURNAMENT',
+                  time: eTime.text.trim(),
+                  prize: double.tryParse(ePrize.text) ?? m.prize,
+                  perKill: double.tryParse(eKill.text) ?? m.perKill,
+                  entryFee: double.tryParse(eEntry.text) ?? m.entryFee,
+                  imageUrl: eImage.text.trim(),
+                  totalSlots: int.tryParse(eSlots.text) ?? m.totalSlots,
+                );
+                Navigator.pop(ctx);
+                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Match Updated Successfully!'), backgroundColor: kGreen));
+              },
+              child: const Text('SAVE CHANGES', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   void _showRoomDialog(MatchItem m) {
     final rId = TextEditingController(text: m.roomId);
     final rPass = TextEditingController(text: m.roomPass);
@@ -2800,26 +2916,35 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                       ),
                     const SizedBox(height: 10),
                     Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: () => _showRoomDialog(m),
-                            icon: const Icon(Icons.key, size: 15),
-                            label: const Text('ROOM ID', style: TextStyle(fontSize: 10)),
-                            style: OutlinedButton.styleFrom(foregroundColor: Colors.white, side: const BorderSide(color: kBorderColor), padding: const EdgeInsets.symmetric(horizontal: 6)),
+                        children: [
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: () => _showEditMatchDialog(m),
+                              icon: const Icon(Icons.edit, size: 15),
+                              label: const Text('EDIT', style: TextStyle(fontSize: 10)),
+                              style: OutlinedButton.styleFrom(foregroundColor: Colors.amber, side: const BorderSide(color: Colors.amber), padding: const EdgeInsets.symmetric(horizontal: 4)),
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: ElevatedButton.icon(
-                            onPressed: () => _showResultDialog(m),
-                            icon: const Icon(Icons.emoji_events, size: 15),
-                            label: const Text('RESULT', style: TextStyle(fontSize: 10)),
-                            style: ElevatedButton.styleFrom(backgroundColor: kGreen, foregroundColor: Colors.black, padding: const EdgeInsets.symmetric(horizontal: 6)),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              onPressed: () => _showRoomDialog(m),
+                              icon: const Icon(Icons.key, size: 15),
+                              label: const Text('ROOM ID', style: TextStyle(fontSize: 10)),
+                              style: OutlinedButton.styleFrom(foregroundColor: Colors.white, side: const BorderSide(color: kBorderColor), padding: const EdgeInsets.symmetric(horizontal: 4)),
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: ElevatedButton.icon(
+                              onPressed: () => _showResultDialog(m),
+                              icon: const Icon(Icons.emoji_events, size: 15),
+                              label: const Text('RESULT', style: TextStyle(fontSize: 10)),
+                              style: ElevatedButton.styleFrom(backgroundColor: kGreen, foregroundColor: Colors.black, padding: const EdgeInsets.symmetric(horizontal: 4)),
+                            ),
+                          ),
+                        ],
+                      ),
                     const SizedBox(height: 8),
                     SizedBox(
                       width: double.infinity,
