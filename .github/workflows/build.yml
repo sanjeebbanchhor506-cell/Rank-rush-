@@ -30,7 +30,7 @@ jobs:
       - name: Generate Android Files
         run: flutter create --platforms=android --org com.rankrush --project-name rank_rush .
 
-      - name: Set App Name, compileSdk 35, minSdk 23 and UPI Queries
+      - name: Set App Name, compileSdk 35, minSdk 23, UPI Queries and Disable Lint
         run: |
           sed -i 's/android:label="rank_rush"/android:label="Rank Rush"/g' android/app/src/main/AndroidManifest.xml
           sed -i 's/compileSdkVersion 34/compileSdkVersion 35/g' android/app/build.gradle || true
@@ -52,6 +52,25 @@ jobs:
           "
           sed -i 's/@android:color\/white/#070709/g' android/app/src/main/res/drawable/launch_background.xml || true
           sed -i 's/@android:color\/white/#070709/g' android/app/src/main/res/drawable-v21/launch_background.xml || true
+
+          # Disable release lint (fixes AGP lintVitalAnalyzeRelease bug with image_picker_android)
+          python3 -c "
+          from pathlib import Path
+          import re
+          p = Path('android/app/build.gradle')
+          s = p.read_text()
+          if 'checkReleaseBuilds' not in s:
+              lint_block = '''
+              lint {
+                  checkReleaseBuilds false
+                  abortOnError false
+              }
+              '''
+              # Insert inside android { ... } block right after opening brace
+              s = re.sub(r'(android\s*\{)', r'\1' + lint_block, s, count=1)
+              p.write_text(s)
+          print('Lint disabled in android/app/build.gradle')
+          "
 
       - name: Copy google-services.json
         run: |
