@@ -30,12 +30,13 @@ jobs:
       - name: Generate Android Files
         run: flutter create --platforms=android --org com.rankrush --project-name rank_rush .
 
-      - name: Configure Android Manifest, SDK and Disable Release Lint
+      - name: Configure Android Manifest, SDK 36, minSdk 23 and Disable Release Lint
         run: |
           python3 -c "
           from pathlib import Path
           import re
 
+          # 1. AndroidManifest: App Name + UPI Queries + Dark Splash
           m = Path('android/app/src/main/AndroidManifest.xml')
           if m.exists():
               s = m.read_text()
@@ -55,22 +56,43 @@ jobs:
               if fp.exists():
                   fp.write_text(fp.read_text().replace('@android:color/white', '#070709'))
 
+          # 2. Build Gradle (.kts or .gradle): Set compileSdk 36, minSdk 23, disable lint
           for gradle_file in ['android/app/build.gradle.kts', 'android/app/build.gradle']:
               gp = Path(gradle_file)
               if gp.exists():
                   gs = gp.read_text()
-                  gs = gs.replace('compileSdkVersion 34', 'compileSdkVersion 35')
-                  gs = gs.replace('compileSdk = flutter.compileSdkVersion', 'compileSdk = 35')
+                  is_kts = gradle_file.endswith('.kts')
+
+                  # Force compileSdk to 36
+                  gs = gs.replace('compileSdkVersion 34', 'compileSdkVersion 36')
+                  gs = gs.replace('compileSdkVersion 35', 'compileSdkVersion 36')
+                  gs = gs.replace('compileSdkVersion flutter.compileSdkVersion', 'compileSdkVersion 36')
+                  gs = gs.replace('compileSdk = flutter.compileSdkVersion', 'compileSdk = 36')
+                  gs = gs.replace('compileSdk = 35', 'compileSdk = 36')
+                  gs = gs.replace('compileSdk = 34', 'compileSdk = 36')
+
+                  # Force minSdk to 23
                   gs = gs.replace('minSdkVersion flutter.minSdkVersion', 'minSdkVersion 23')
                   gs = gs.replace('minSdkVersion 21', 'minSdkVersion 23')
                   gs = gs.replace('minSdk = flutter.minSdkVersion', 'minSdk = 23')
+                  gs = gs.replace('minSdk = 21', 'minSdk = 23')
+
+                  # Disable release lint
                   if 'checkReleaseBuilds' not in gs:
-                      lint_block = '''
-                      lint {
-                          checkReleaseBuilds = false
-                          abortOnError = false
-                      }
-                      '''
+                      if is_kts:
+                          lint_block = '''
+                          lint {
+                              checkReleaseBuilds = false
+                              abortOnError = false
+                          }
+                          '''
+                      else:
+                          lint_block = '''
+                          lint {
+                              checkReleaseBuilds false
+                              abortOnError false
+                          }
+                          '''
                       gs = re.sub(r'(android\s*\{)', r'\1' + lint_block, gs, count=1)
                   gp.write_text(gs)
                   print('Configured', gradle_file)
