@@ -2035,14 +2035,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 }
 
-// ==================== ADMIN PANEL ====================
+// ==================== ADMIN PANEL (SECTION-WISE TABS) ====================
 class AdminPanelScreen extends StatefulWidget {
   const AdminPanelScreen({super.key});
+
   @override
   State<AdminPanelScreen> createState() => _AdminPanelScreenState();
 }
 
-class _AdminPanelScreenState extends State<AdminPanelScreen> {
+class _AdminPanelScreenState extends State<AdminPanelScreen>
+    with SingleTickerProviderStateMixin {
+  late TabController _tabController;
+
+  // Match Create Controllers
   final titleCtrl = TextEditingController();
   final timeCtrl = TextEditingController(text: '08:00 PM | 05 SEP');
   final prizeCtrl = TextEditingController(text: '700');
@@ -2051,6 +2056,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
   final slotsCtrl = TextEditingController(text: '50');
   final imageCtrl = TextEditingController();
 
+  // Settings Controllers
   final noticeCtrl = TextEditingController(text: appStore.noticeText);
   final upiCtrl = TextEditingController(text: appStore.adminUpiId);
   final qrCtrl = TextEditingController(text: appStore.adminQrUrl);
@@ -2059,31 +2065,65 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
   final minWdCtrl = TextEditingController(text: appStore.minWithdraw.toStringAsFixed(0));
   final maxWdCtrl = TextEditingController(text: appStore.maxWithdraw.toStringAsFixed(0));
 
-  String selectedGame = 'FREE FIRE', selectedMode = 'BR SOLO';
+  // Filters
+  String depFilter = 'PENDING';
+  String wdFilter = 'PENDING';
+  String userSearch = '';
+
+  String selectedGame = 'FREE FIRE';
+  String selectedMode = 'BR SOLO';
+
+  @override
+  void initState() {
+    super.initState();
+    _tabController = TabController(length: 5, vsync: this);
+  }
+
+  @override
+  void dispose() {
+    _tabController.dispose();
+    super.dispose();
+  }
 
   Future<void> _savePaymentSettings() async {
     await appStore.updatePaymentSettings(
-      upi: upiCtrl.text, qrUrl: qrCtrl.text,
-      minDep: double.tryParse(minDepCtrl.text) ?? 10, maxDep: double.tryParse(maxDepCtrl.text) ?? 10000,
-      minWd: double.tryParse(minWdCtrl.text) ?? 10, maxWd: double.tryParse(maxWdCtrl.text) ?? 10000,
+      upi: upiCtrl.text,
+      qrUrl: qrCtrl.text,
+      minDep: double.tryParse(minDepCtrl.text) ?? 10,
+      maxDep: double.tryParse(maxDepCtrl.text) ?? 10000,
+      minWd: double.tryParse(minWdCtrl.text) ?? 10,
+      maxWd: double.tryParse(maxWdCtrl.text) ?? 10000,
     );
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Payment Settings Saved!'), backgroundColor: kGreen));
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Payment Settings Saved!'), backgroundColor: kGreen),
+    );
   }
 
   Future<void> _createMatch() async {
-    if (titleCtrl.text.trim().isEmpty) return;
+    if (titleCtrl.text.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Match Title likhein!'), backgroundColor: kRed),
+      );
+      return;
+    }
     await appStore.createMatch(
-      title: titleCtrl.text.trim(), game: selectedGame,
+      title: titleCtrl.text.trim(),
+      game: selectedGame,
       mode: '$selectedMode • $selectedGame BATTLE ROYALE TOURNAMENT',
       time: timeCtrl.text.trim(),
-      prize: double.tryParse(prizeCtrl.text) ?? 700, perKill: double.tryParse(killCtrl.text) ?? 15,
-      entryFee: double.tryParse(entryCtrl.text) ?? 20, imageUrl: imageCtrl.text.trim(),
+      prize: double.tryParse(prizeCtrl.text) ?? 700,
+      perKill: double.tryParse(killCtrl.text) ?? 15,
+      entryFee: double.tryParse(entryCtrl.text) ?? 20,
+      imageUrl: imageCtrl.text.trim(),
       totalSlots: int.tryParse(slotsCtrl.text) ?? 50,
     );
-    titleCtrl.clear(); imageCtrl.clear();
+    titleCtrl.clear();
+    imageCtrl.clear();
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('New Match Created Online!'), backgroundColor: kGreen));
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('New Match Created Online!'), backgroundColor: kGreen),
+    );
   }
 
   void _showPlayersListDialog(MatchItem m) {
@@ -2091,21 +2131,35 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: kCardColor,
-        title: Text('Joined Players (${m.joinedSlots}/${m.totalSlots})', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15)),
+        title: Text('Joined Players (${m.joinedSlots}/${m.totalSlots})',
+            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15)),
         content: SizedBox(
           width: double.maxFinite,
           child: m.joinedPlayers.isEmpty
-              ? const Padding(padding: EdgeInsets.all(16), child: Text('No players joined yet.', style: TextStyle(color: Colors.white54)))
+              ? const Padding(
+                  padding: EdgeInsets.all(16),
+                  child: Text('No players joined yet.', style: TextStyle(color: Colors.white54)),
+                )
               : ListView.builder(
-                  shrinkWrap: true, itemCount: m.joinedPlayers.length,
+                  shrinkWrap: true,
+                  itemCount: m.joinedPlayers.length,
                   itemBuilder: (_, i) => ListTile(
                     dense: true,
-                    leading: CircleAvatar(backgroundColor: kPurple.withOpacity(0.25), child: Text('${i + 1}', style: const TextStyle(color: kPurpleLight, fontSize: 12, fontWeight: FontWeight.bold))),
+                    leading: CircleAvatar(
+                      backgroundColor: kPurple.withOpacity(0.25),
+                      child: Text('${i + 1}', style: const TextStyle(color: kPurpleLight, fontSize: 12, fontWeight: FontWeight.bold)),
+                    ),
                     title: Text(m.joinedPlayers[i], style: const TextStyle(color: Colors.white, fontSize: 13)),
                   ),
                 ),
         ),
-        actions: [ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: kPurple), onPressed: () => Navigator.pop(ctx), child: const Text('CLOSE', style: TextStyle(color: Colors.white)))],
+        actions: [
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: kPurple),
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('CLOSE', style: TextStyle(color: Colors.white)),
+          ),
+        ],
       ),
     );
   }
@@ -2137,14 +2191,18 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                 TextField(controller: eImage, style: const TextStyle(color: Colors.white), decoration: const InputDecoration(labelText: 'Photo / Banner URL', labelStyle: TextStyle(color: Colors.white70))),
                 const SizedBox(height: 8),
                 DropdownButtonFormField<String>(
-                  value: eGame, dropdownColor: kCardColor, style: const TextStyle(color: Colors.white),
+                  value: eGame,
+                  dropdownColor: kCardColor,
+                  style: const TextStyle(color: Colors.white),
                   decoration: const InputDecoration(labelText: 'Game', labelStyle: TextStyle(color: Colors.white70)),
                   items: ['FREE FIRE', 'BGMI', 'COD MOBILE'].map((g) => DropdownMenuItem(value: g, child: Text(g))).toList(),
                   onChanged: (v) => setS(() => eGame = v!),
                 ),
                 const SizedBox(height: 8),
                 DropdownButtonFormField<String>(
-                  value: eMode, dropdownColor: kCardColor, style: const TextStyle(color: Colors.white),
+                  value: eMode,
+                  dropdownColor: kCardColor,
+                  style: const TextStyle(color: Colors.white),
                   decoration: const InputDecoration(labelText: 'Mode', labelStyle: TextStyle(color: Colors.white70)),
                   items: ['BR SOLO', 'BR DUO', 'BR SQUAD'].map((g) => DropdownMenuItem(value: g, child: Text(g))).toList(),
                   onChanged: (v) => setS(() => eMode = v!),
@@ -2174,7 +2232,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                 if (eTitle.text.trim().isEmpty) return;
                 await appStore.updateMatch(
                   m,
-                  title: eTitle.text.trim(), game: eGame,
+                  title: eTitle.text.trim(),
+                  game: eGame,
                   mode: '$eMode • $eGame BATTLE ROYALE TOURNAMENT',
                   time: eTime.text.trim(),
                   prize: double.tryParse(ePrize.text) ?? m.prize,
@@ -2213,7 +2272,15 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('CANCEL', style: TextStyle(color: Colors.white54))),
-          ElevatedButton(style: ElevatedButton.styleFrom(backgroundColor: kPurple), onPressed: () async { await appStore.updateRoomDetails(m, rId.text.trim(), rPass.text.trim()); if (!ctx.mounted) return; Navigator.pop(ctx); }, child: const Text('SAVE', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold))),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: kPurple),
+            onPressed: () async {
+              await appStore.updateRoomDetails(m, rId.text.trim(), rPass.text.trim());
+              if (!ctx.mounted) return;
+              Navigator.pop(ctx);
+            },
+            child: const Text('SAVE', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+          ),
         ],
       ),
     );
@@ -2222,10 +2289,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
   void _showResultDialog(MatchItem m) {
     if (m.joinedPlayers.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Abhi kisi ne is match me join nahi kiya! Pehle players join karein.'),
-          backgroundColor: kRed,
-        ),
+        const SnackBar(content: Text('Abhi kisi ne is match me join nahi kiya!'), backgroundColor: kRed),
       );
       return;
     }
@@ -2245,10 +2309,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text('Select Joined Player:', style: TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.bold)),
-                ),
+                const Align(alignment: Alignment.centerLeft, child: Text('Select Joined Player:', style: TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.bold))),
                 const SizedBox(height: 6),
                 DropdownButtonFormField<String>(
                   value: selectedPlayer,
@@ -2259,63 +2320,30 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     enabledBorder: OutlineInputBorder(borderSide: BorderSide(color: kBorderColor)),
                     focusedBorder: OutlineInputBorder(borderSide: BorderSide(color: kPurpleLight)),
                   ),
-                  items: m.joinedPlayers.map((p) {
-                    return DropdownMenuItem<String>(
-                      value: p,
-                      child: Text(p, overflow: TextOverflow.ellipsis),
-                    );
-                  }).toList(),
+                  items: m.joinedPlayers.map((p) => DropdownMenuItem<String>(value: p, child: Text(p, overflow: TextOverflow.ellipsis))).toList(),
                   onChanged: (v) => setS(() => selectedPlayer = v!),
                 ),
                 const SizedBox(height: 10),
-                TextField(
-                  controller: killsCtrl,
-                  keyboardType: TextInputType.number,
-                  style: const TextStyle(color: Colors.white),
-                  decoration: const InputDecoration(
-                    labelText: 'Kills',
-                    labelStyle: TextStyle(color: Colors.white70),
-                    enabledBorder: OutlineInputBorder(borderSide: BorderSide(color: kBorderColor)),
-                    focusedBorder: OutlineInputBorder(borderSide: BorderSide(color: kPurpleLight)),
-                  ),
-                ),
+                TextField(controller: killsCtrl, keyboardType: TextInputType.number, style: const TextStyle(color: Colors.white), decoration: const InputDecoration(labelText: 'Kills', labelStyle: TextStyle(color: Colors.white70))),
                 const SizedBox(height: 10),
-                TextField(
-                  controller: prizeCtrl,
-                  keyboardType: TextInputType.number,
-                  style: const TextStyle(color: Colors.white),
-                  decoration: const InputDecoration(
-                    labelText: 'Prize Amount ₹',
-                    labelStyle: TextStyle(color: Colors.white70),
-                    enabledBorder: OutlineInputBorder(borderSide: BorderSide(color: kBorderColor)),
-                    focusedBorder: OutlineInputBorder(borderSide: BorderSide(color: kPurpleLight)),
-                  ),
-                ),
+                TextField(controller: prizeCtrl, keyboardType: TextInputType.number, style: const TextStyle(color: Colors.white), decoration: const InputDecoration(labelText: 'Prize Amount ₹', labelStyle: TextStyle(color: Colors.white70))),
                 const SizedBox(height: 10),
                 Row(
                   children: [
                     const Text('Weekly Leaderboard? ', style: TextStyle(color: Colors.white70, fontSize: 12)),
-                    Switch(
-                      value: weekly,
-                      activeColor: kPurpleLight,
-                      onChanged: (v) => setS(() => weekly = v),
-                    ),
+                    Switch(value: weekly, activeColor: kPurpleLight, onChanged: (v) => setS(() => weekly = v)),
                   ],
                 ),
               ],
             ),
           ),
           actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('CANCEL', style: TextStyle(color: Colors.white54)),
-            ),
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('CANCEL', style: TextStyle(color: Colors.white54))),
             ElevatedButton(
               style: ElevatedButton.styleFrom(backgroundColor: kGreen),
               onPressed: () async {
                 int k = int.tryParse(killsCtrl.text) ?? 0;
                 double p = double.tryParse(prizeCtrl.text) ?? 0;
-
                 String ign = selectedPlayer;
                 String ffUid = '';
                 final idx = selectedPlayer.lastIndexOf(' (');
@@ -2323,7 +2351,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   ign = selectedPlayer.substring(0, idx).trim();
                   ffUid = selectedPlayer.substring(idx + 2, selectedPlayer.length - 1).trim();
                 }
-
                 await appStore.declareMatchResult(
                   matchId: m.id,
                   playerName: ign,
@@ -2332,14 +2359,10 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   prizeMoney: p,
                   isWeekly: weekly,
                 );
-
                 if (!ctx.mounted) return;
                 Navigator.pop(ctx);
                 ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text('Result Updated for $ign ($k Kills, ₹${p.toStringAsFixed(0)})!'),
-                    backgroundColor: kGreen,
-                  ),
+                  SnackBar(content: Text('Result Updated for $ign ($k Kills, ₹${p.toStringAsFixed(0)})!'), backgroundColor: kGreen),
                 );
               },
               child: const Text('UPDATE RESULT', style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
@@ -2361,7 +2384,10 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text('Phone: ${user['phone']} | FF UID: ${user['ffUid']}\nCurrent: Dep ₹${(user['deposit'] ?? 0).toStringAsFixed(0)} | Win ₹${(user['winnings'] ?? 0).toStringAsFixed(0)}', style: const TextStyle(color: Colors.white70, fontSize: 11)),
+            Text(
+              'Phone: ${user['phone']} | FF UID: ${user['ffUid']}\nCurrent: Dep ₹${(user['deposit'] ?? 0).toStringAsFixed(0)} | Win ₹${(user['winnings'] ?? 0).toStringAsFixed(0)}',
+              style: const TextStyle(color: Colors.white70, fontSize: 11),
+            ),
             const SizedBox(height: 10),
             TextField(controller: depCtrl, keyboardType: TextInputType.number, style: const TextStyle(color: Colors.white), decoration: const InputDecoration(labelText: 'Deposit +/- (₹)', labelStyle: TextStyle(color: Colors.white70))),
             const SizedBox(height: 8),
@@ -2373,9 +2399,14 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: kBlue),
             onPressed: () async {
-              await appStore.adjustWalletForUser(user['docId'], addDeposit: double.tryParse(depCtrl.text) ?? 0, addWinnings: double.tryParse(winCtrl.text) ?? 0);
+              await appStore.adjustWalletForUser(
+                user['docId'],
+                addDeposit: double.tryParse(depCtrl.text) ?? 0,
+                addWinnings: double.tryParse(winCtrl.text) ?? 0,
+              );
               if (!ctx.mounted) return;
               Navigator.pop(ctx);
+              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Wallet Adjusted!'), backgroundColor: kGreen));
             },
             child: const Text('APPLY', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
           ),
@@ -2386,326 +2417,565 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final pendingDeposits = appStore.depositRequests.where((e) => e.status == 'PENDING').toList();
-    final pendingWithdraws = appStore.withdrawRequests.where((e) => e.status == 'PENDING').toList();
+    final pendingDeposits = appStore.depositRequests.where((e) => e.status == 'PENDING').length;
+    final pendingWithdraws = appStore.withdrawRequests.where((e) => e.status == 'PENDING').length;
 
     return Scaffold(
       backgroundColor: kBgColor,
-      appBar: AppBar(backgroundColor: kCardColor, title: const Text('ADMIN CONTROL PANEL', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 16)), iconTheme: const IconThemeData(color: kPurpleLight)),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // 0. ALL USERS DATA
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(color: kCardColor, borderRadius: BorderRadius.circular(16), border: Border.all(color: kPurpleLight)),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('ALL USERS DATA (${appStore.allUsers.length})', style: const TextStyle(color: kPurpleLight, fontWeight: FontWeight.w900, fontSize: 13)),
-                  const SizedBox(height: 4),
-                  const Text('App me login kiye hue sabhi players ka poora data.', style: TextStyle(color: Colors.white60, fontSize: 11)),
-                  const SizedBox(height: 10),
-                  if (appStore.allUsers.isEmpty)
-                    const Text('Abhi koi user register nahi hua.', style: TextStyle(color: Colors.white54, fontSize: 12))
-                  else
-                    ...appStore.allUsers.map((u) {
-                      return Container(
-                        margin: const EdgeInsets.only(bottom: 10),
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(color: kBgColor, borderRadius: BorderRadius.circular(12), border: Border.all(color: kBorderColor)),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Text('${u['name'] ?? 'PLAYER'}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 13)),
-                                Text('Dep ₹${(u['deposit'] ?? 0).toStringAsFixed(0)} | Win ₹${(u['winnings'] ?? 0).toStringAsFixed(0)}', style: const TextStyle(color: kGreen, fontWeight: FontWeight.bold, fontSize: 11)),
-                              ],
-                            ),
-                            const SizedBox(height: 4),
-                            Text('Phone: ${u['phone'] ?? ''} • FF UID: ${u['ffUid'] ?? ''}', style: const TextStyle(color: Colors.white70, fontSize: 11)),
-                            Text('Played: ${u['playedCount'] ?? 0} • Kills: ${u['userKills'] ?? 0} • Joined: ${u['createdAt'] ?? ''}', style: const TextStyle(color: Colors.white54, fontSize: 10)),
-                            const SizedBox(height: 8),
-                            OutlinedButton.icon(
-                              onPressed: () => _showUserAdjustDialog(u),
-                              icon: const Icon(Icons.tune, size: 14),
-                              label: const Text('ADJUST WALLET', style: TextStyle(fontSize: 10)),
-                              style: OutlinedButton.styleFrom(foregroundColor: kBlue, side: const BorderSide(color: kBlue), padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6)),
-                            ),
-                          ],
-                        ),
-                      );
-                    }),
-                ],
-              ),
-            ),
-            const SizedBox(height: 16),
+      appBar: AppBar(
+        backgroundColor: kCardColor,
+        title: const Text('ADMIN PANEL', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 16)),
+        iconTheme: const IconThemeData(color: kPurpleLight),
+        bottom: TabBar(
+          controller: _tabController,
+          isScrollable: true,
+          indicatorColor: kPurpleLight,
+          labelColor: kPurpleLight,
+          unselectedLabelColor: Colors.white60,
+          labelStyle: const TextStyle(fontWeight: FontWeight.w900, fontSize: 11),
+          tabs: [
+            const Tab(icon: Icon(Icons.sports_esports, size: 18), text: 'MATCHES'),
+            Tab(icon: const Icon(Icons.call_made, size: 18), text: 'WITHDRAW ($pendingWithdraws)'),
+            Tab(icon: const Icon(Icons.call_received, size: 18), text: 'DEPOSIT ($pendingDeposits)'),
+            Tab(icon: const Icon(Icons.people, size: 18), text: 'USERS (${appStore.allUsers.length})'),
+            const Tab(icon: Icon(Icons.settings, size: 18), text: 'SETTINGS'),
+          ],
+        ),
+      ),
+      body: TabBarView(
+        controller: _tabController,
+        children: [
+          _buildMatchesTab(),
+          _buildWithdrawTab(),
+          _buildDepositTab(),
+          _buildUsersTab(),
+          _buildSettingsTab(),
+        ],
+      ),
+    );
+  }
 
-            // 1. PAYMENT SETTINGS
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(color: kCardColor, borderRadius: BorderRadius.circular(16), border: Border.all(color: kGreen.withOpacity(0.6))),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('PAYMENT SETTINGS (UPI / QR / LIMITS)', style: TextStyle(color: kGreen, fontWeight: FontWeight.w900, fontSize: 13)),
-                  const SizedBox(height: 10),
-                  _adminField(upiCtrl, 'Admin UPI ID'),
-                  const SizedBox(height: 8),
-                  _adminField(qrCtrl, 'QR Image URL (optional)'),
-                  const SizedBox(height: 8),
-                  Row(children: [Expanded(child: _adminField(minDepCtrl, 'Min Dep ₹')), const SizedBox(width: 8), Expanded(child: _adminField(maxDepCtrl, 'Max Dep ₹'))]),
-                  const SizedBox(height: 8),
-                  Row(children: [Expanded(child: _adminField(minWdCtrl, 'Min Wd ₹')), const SizedBox(width: 8), Expanded(child: _adminField(maxWdCtrl, 'Max Wd ₹'))]),
-                  const SizedBox(height: 10),
-                  SizedBox(width: double.infinity, height: 44, child: ElevatedButton(onPressed: _savePaymentSettings, style: ElevatedButton.styleFrom(backgroundColor: kGreen, foregroundColor: Colors.black), child: const Text('SAVE PAYMENT SETTINGS', style: TextStyle(fontWeight: FontWeight.w900)))),
-                ],
-              ),
-            ),
-            const SizedBox(height: 16),
-
-            // 2. PENDING DEPOSITS
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(color: kCardColor, borderRadius: BorderRadius.circular(16), border: Border.all(color: kBlue.withOpacity(0.7))),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('PENDING DEPOSIT REQUESTS (${pendingDeposits.length})', style: const TextStyle(color: kBlue, fontWeight: FontWeight.w900, fontSize: 13)),
-                  const SizedBox(height: 10),
-                  if (pendingDeposits.isEmpty)
-                    const Text('No pending deposit requests.', style: TextStyle(color: Colors.white54, fontSize: 12))
-                  else
-                    ...pendingDeposits.map((req) => Container(
-                          margin: const EdgeInsets.only(bottom: 10), padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(color: kBgColor, borderRadius: BorderRadius.circular(12), border: Border.all(color: kBorderColor)),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Text('${req.userIgn} (${req.userUid})', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12)), Text('₹${req.amount.toStringAsFixed(0)}', style: const TextStyle(color: kGreen, fontWeight: FontWeight.w900, fontSize: 15))]),
-                              const SizedBox(height: 4),
-                              Text('UTR: ${req.utr} • ${req.date}', style: const TextStyle(color: Colors.amber, fontSize: 11)),
-                              const SizedBox(height: 8),
-                              Row(
-                                children: [
-                                  Expanded(child: ElevatedButton(onPressed: () => appStore.approveDepositRequest(req), style: ElevatedButton.styleFrom(backgroundColor: kGreen, foregroundColor: Colors.black, padding: const EdgeInsets.symmetric(vertical: 8)), child: const Text('APPROVE (+COINS)', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900)))),
-                                  const SizedBox(width: 8),
-                                  Expanded(child: OutlinedButton(onPressed: () => appStore.rejectDepositRequest(req), style: OutlinedButton.styleFrom(foregroundColor: kRed, side: const BorderSide(color: kRed), padding: const EdgeInsets.symmetric(vertical: 8)), child: const Text('REJECT', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)))),
-                                ],
-                              ),
-                            ],
-                          ),
-                        )),
-                ],
-              ),
-            ),
-            const SizedBox(height: 16),
-
-            // 3. PENDING WITHDRAWS
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(color: kCardColor, borderRadius: BorderRadius.circular(16), border: Border.all(color: Colors.orange.withOpacity(0.7))),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('PENDING WITHDRAW REQUESTS (${pendingWithdraws.length})', style: const TextStyle(color: Colors.orange, fontWeight: FontWeight.w900, fontSize: 13)),
-                  const SizedBox(height: 10),
-                  if (pendingWithdraws.isEmpty)
-                    const Text('No pending withdraw requests.', style: TextStyle(color: Colors.white54, fontSize: 12))
-                  else
-                    ...pendingWithdraws.map((req) => Container(
-                          margin: const EdgeInsets.only(bottom: 10), padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(color: kBgColor, borderRadius: BorderRadius.circular(12), border: Border.all(color: kBorderColor)),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Text('${req.userIgn} (${req.userUid})', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12)), Text('₹${req.amount.toStringAsFixed(0)}', style: const TextStyle(color: Colors.orange, fontWeight: FontWeight.w900, fontSize: 15))]),
-                              const SizedBox(height: 4),
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Text('UPI: ${req.upiId}', style: const TextStyle(color: kPurpleLight, fontSize: 12, fontWeight: FontWeight.bold)),
-                                  GestureDetector(onTap: () { Clipboard.setData(ClipboardData(text: req.upiId)); ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('UPI ID Copied!'))); }, child: const Icon(Icons.copy, color: kPurpleLight, size: 16)),
-                                ],
-                              ),
-                              Text(req.date, style: const TextStyle(color: Colors.white54, fontSize: 10)),
-                              const SizedBox(height: 8),
-                              Row(
-                                children: [
-                                  Expanded(child: ElevatedButton(onPressed: () => appStore.markWithdrawPaid(req), style: ElevatedButton.styleFrom(backgroundColor: kGreen, foregroundColor: Colors.black, padding: const EdgeInsets.symmetric(vertical: 8)), child: const Text('MARK PAID', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900)))),
-                                  const SizedBox(width: 8),
-                                  Expanded(child: OutlinedButton(onPressed: () => appStore.rejectWithdrawRequest(req), style: OutlinedButton.styleFrom(foregroundColor: kRed, side: const BorderSide(color: kRed), padding: const EdgeInsets.symmetric(vertical: 8)), child: const Text('REJECT + REFUND', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)))),
-                                ],
-                              ),
-                            ],
-                          ),
-                        )),
-                ],
-              ),
-            ),
-            const SizedBox(height: 16),
-
-            // 4. NOTICE BOARD
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(color: kCardColor, borderRadius: BorderRadius.circular(16), border: Border.all(color: kPurpleLight.withOpacity(0.5))),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('NOTICE BOARD UPDATE', style: TextStyle(color: kPurpleLight, fontWeight: FontWeight.w900, fontSize: 13)),
-                  const SizedBox(height: 10),
-                  _adminField(noticeCtrl, 'Home Screen Notice Text'),
-                  const SizedBox(height: 10),
-                  SizedBox(width: double.infinity, height: 42, child: ElevatedButton(onPressed: () async { await appStore.updateNotice(noticeCtrl.text); if (!context.mounted) return; ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Notice Updated!'), backgroundColor: kGreen)); }, style: ElevatedButton.styleFrom(backgroundColor: kPurple, foregroundColor: Colors.white), child: const Text('UPDATE NOTICE', style: TextStyle(fontWeight: FontWeight.w900)))),
-                ],
-              ),
-            ),
-            const SizedBox(height: 16),
-
-            // 5. CREATE NEW MATCH
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(color: kCardColor, borderRadius: BorderRadius.circular(16), border: Border.all(color: kPurpleLight)),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('CREATE NEW MATCH (WITH PHOTO)', style: TextStyle(color: kPurpleLight, fontWeight: FontWeight.w900, fontSize: 13)),
-                  const SizedBox(height: 12),
-                  _adminField(titleCtrl, 'Match Title'),
-                  const SizedBox(height: 10),
-                  _adminField(imageCtrl, 'Photo / Banner Image URL'),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: DropdownButtonFormField<String>(
-                          value: selectedGame, dropdownColor: kCardColor, style: const TextStyle(color: Colors.white),
-                          decoration: const InputDecoration(labelText: 'Game', labelStyle: TextStyle(color: Colors.white70)),
-                          items: ['FREE FIRE', 'BGMI', 'COD MOBILE'].map((g) => DropdownMenuItem(value: g, child: Text(g))).toList(),
-                          onChanged: (v) => setState(() => selectedGame = v!),
-                        ),
+  // ==================== TAB 1: MATCHES ====================
+  Widget _buildMatchesTab() {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(color: kCardColor, borderRadius: BorderRadius.circular(16), border: Border.all(color: kPurpleLight)),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('CREATE NEW MATCH', style: TextStyle(color: kPurpleLight, fontWeight: FontWeight.w900, fontSize: 13)),
+                const SizedBox(height: 12),
+                _adminField(titleCtrl, 'Match Title'),
+                const SizedBox(height: 8),
+                _adminField(imageCtrl, 'Photo / Banner Image URL'),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: DropdownButtonFormField<String>(
+                        value: selectedGame,
+                        dropdownColor: kCardColor,
+                        style: const TextStyle(color: Colors.white, fontSize: 13),
+                        decoration: const InputDecoration(labelText: 'Game', labelStyle: TextStyle(color: Colors.white70)),
+                        items: ['FREE FIRE', 'BGMI', 'COD MOBILE'].map((g) => DropdownMenuItem(value: g, child: Text(g))).toList(),
+                        onChanged: (v) => setState(() => selectedGame = v!),
                       ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: DropdownButtonFormField<String>(
-                          value: selectedMode, dropdownColor: kCardColor, style: const TextStyle(color: Colors.white),
-                          decoration: const InputDecoration(labelText: 'Mode', labelStyle: TextStyle(color: Colors.white70)),
-                          items: ['BR SOLO', 'BR DUO', 'BR SQUAD'].map((g) => DropdownMenuItem(value: g, child: Text(g))).toList(),
-                          onChanged: (v) => setState(() => selectedMode = v!),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  _adminField(timeCtrl, 'Date & Time (e.g. 08:00 PM | 05 SEP)'),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(child: _adminField(prizeCtrl, 'Prize ₹')),
-                      const SizedBox(width: 8),
-                      Expanded(child: _adminField(killCtrl, 'Per Kill ₹')),
-                      const SizedBox(width: 8),
-                      Expanded(child: _adminField(entryCtrl, 'Entry Fee ₹')),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  _adminField(slotsCtrl, 'Max Slots (50)'),
-                  const SizedBox(height: 14),
-                  SizedBox(
-                    width: double.infinity, height: 46,
-                    child: ElevatedButton.icon(
-                      onPressed: _createMatch,
-                      icon: const Icon(Icons.add_circle_outline),
-                      label: const Text('CREATE MATCH', style: TextStyle(fontWeight: FontWeight.w900)),
-                      style: ElevatedButton.styleFrom(backgroundColor: kPurple, foregroundColor: Colors.white),
                     ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 20),
-
-            // 6. MANAGE MATCHES
-            const Text('MANAGE MATCHES (EDIT • ROOM ID • PLAYERS • RESULT)', style: TextStyle(color: Color(0xFF9CA3AF), fontSize: 12, fontWeight: FontWeight.w800, letterSpacing: 1.2)),
-            const SizedBox(height: 10),
-            if (appStore.matches.isEmpty)
-              const Center(child: Padding(padding: EdgeInsets.all(20), child: Text('No matches created yet. Create one above.', style: TextStyle(color: Colors.white54, fontSize: 12))))
-            else
-              ...appStore.matches.map((m) {
-                return Container(
-                  margin: const EdgeInsets.only(bottom: 12), padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(color: kCardColor, borderRadius: BorderRadius.circular(16), border: Border.all(color: kBorderColor)),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text('${m.id} • ${m.game}', style: const TextStyle(color: kPurpleLight, fontWeight: FontWeight.w900, fontSize: 13)),
-                          DropdownButton<String>(
-                            value: m.status, dropdownColor: kCardColor, style: const TextStyle(color: Colors.white, fontSize: 12),
-                            items: ['UPCOMING', 'ONGOING', 'COMPLETED'].map((s) => DropdownMenuItem(value: s, child: Text(s))).toList(),
-                            onChanged: (v) => appStore.updateMatchStatus(m, v!),
-                          ),
-                        ],
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: DropdownButtonFormField<String>(
+                        value: selectedMode,
+                        dropdownColor: kCardColor,
+                        style: const TextStyle(color: Colors.white, fontSize: 13),
+                        decoration: const InputDecoration(labelText: 'Mode', labelStyle: TextStyle(color: Colors.white70)),
+                        items: ['BR SOLO', 'BR DUO', 'BR SQUAD'].map((g) => DropdownMenuItem(value: g, child: Text(g))).toList(),
+                        onChanged: (v) => setState(() => selectedMode = v!),
                       ),
-                      Text(m.title, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13)),
-                      const SizedBox(height: 6),
-                      Text('Slots: ${m.joinedSlots}/${m.totalSlots} | Entry: ₹${m.entryFee.toStringAsFixed(0)} | Per Kill: ₹${m.perKill.toStringAsFixed(0)}', style: const TextStyle(color: Colors.white70, fontSize: 11)),
-                      if (m.roomId.isNotEmpty)
-                        Padding(padding: const EdgeInsets.only(top: 6), child: Text('Room: ${m.roomId} / Pass: ${m.roomPass}', style: const TextStyle(color: kGreen, fontSize: 11, fontWeight: FontWeight.bold))),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                _adminField(timeCtrl, 'Date & Time (e.g. 08:00 PM | 05 SEP)'),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(child: _adminField(prizeCtrl, 'Prize ₹')),
+                    const SizedBox(width: 6),
+                    Expanded(child: _adminField(killCtrl, 'Per Kill ₹')),
+                    const SizedBox(width: 6),
+                    Expanded(child: _adminField(entryCtrl, 'Entry ₹')),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                _adminField(slotsCtrl, 'Max Slots (50)'),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  height: 46,
+                  child: ElevatedButton.icon(
+                    onPressed: _createMatch,
+                    icon: const Icon(Icons.add_circle_outline),
+                    label: const Text('CREATE MATCH', style: TextStyle(fontWeight: FontWeight.w900)),
+                    style: ElevatedButton.styleFrom(backgroundColor: kPurple, foregroundColor: Colors.white),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 20),
+          Text('MANAGE MATCHES (${appStore.matches.length})', style: const TextStyle(color: Color(0xFF9CA3AF), fontSize: 12, fontWeight: FontWeight.w800, letterSpacing: 1.2)),
+          const SizedBox(height: 10),
+          if (appStore.matches.isEmpty)
+            const Center(child: Padding(padding: EdgeInsets.all(20), child: Text('No matches created yet.', style: TextStyle(color: Colors.white54, fontSize: 12))))
+          else
+            ...appStore.matches.map((m) {
+              return Container(
+                margin: const EdgeInsets.only(bottom: 12),
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(color: kCardColor, borderRadius: BorderRadius.circular(16), border: Border.all(color: kBorderColor)),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text('${m.id} • ${m.game}', style: const TextStyle(color: kPurpleLight, fontWeight: FontWeight.w900, fontSize: 13)),
+                        DropdownButton<String>(
+                          value: m.status,
+                          dropdownColor: kCardColor,
+                          style: const TextStyle(color: Colors.white, fontSize: 12),
+                          items: ['UPCOMING', 'ONGOING', 'COMPLETED'].map((s) => DropdownMenuItem(value: s, child: Text(s))).toList(),
+                          onChanged: (v) => appStore.updateMatchStatus(m, v!),
+                        ),
+                      ],
+                    ),
+                    Text(m.title, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13)),
+                    const SizedBox(height: 4),
+                    Text('Slots: ${m.joinedSlots}/${m.totalSlots} | Entry: ₹${m.entryFee.toStringAsFixed(0)} | Per Kill: ₹${m.perKill.toStringAsFixed(0)}', style: const TextStyle(color: Colors.white70, fontSize: 11)),
+                    if (m.roomId.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text('Room: ${m.roomId} / Pass: ${m.roomPass}', style: const TextStyle(color: kGreen, fontSize: 11, fontWeight: FontWeight.bold)),
+                      ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: () => _showEditMatchDialog(m),
+                            icon: const Icon(Icons.edit, size: 14),
+                            label: const Text('EDIT', style: TextStyle(fontSize: 10)),
+                            style: OutlinedButton.styleFrom(foregroundColor: Colors.amber, side: const BorderSide(color: Colors.amber), padding: const EdgeInsets.symmetric(horizontal: 4)),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: () => _showRoomDialog(m),
+                            icon: const Icon(Icons.key, size: 14),
+                            label: const Text('ROOM', style: TextStyle(fontSize: 10)),
+                            style: OutlinedButton.styleFrom(foregroundColor: Colors.white, side: const BorderSide(color: kBorderColor), padding: const EdgeInsets.symmetric(horizontal: 4)),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: ElevatedButton.icon(
+                            onPressed: () => _showResultDialog(m),
+                            icon: const Icon(Icons.emoji_events, size: 14),
+                            label: const Text('RESULT', style: TextStyle(fontSize: 10)),
+                            style: ElevatedButton.styleFrom(backgroundColor: kGreen, foregroundColor: Colors.black, padding: const EdgeInsets.symmetric(horizontal: 4)),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        onPressed: () => _showPlayersListDialog(m),
+                        icon: const Icon(Icons.group, size: 15),
+                        label: Text('VIEW JOINED PLAYERS (${m.joinedPlayers.length}/${m.totalSlots})', style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold)),
+                        style: OutlinedButton.styleFrom(foregroundColor: kPurpleLight, side: BorderSide(color: kPurpleLight.withOpacity(0.6))),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }),
+        ],
+      ),
+    );
+  }
+
+  // ==================== TAB 2: WITHDRAW ====================
+  Widget _buildWithdrawTab() {
+    final list = appStore.withdrawRequests.where((r) {
+      if (wdFilter == 'ALL') return true;
+      return r.status == wdFilter;
+    }).toList();
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('WITHDRAW REQUESTS', style: TextStyle(color: Colors.orange, fontWeight: FontWeight.w900, fontSize: 14)),
+          const SizedBox(height: 4),
+          const Text('User ke UPI ID par payment karke MARK PAID karein. Galat ho toh REJECT + REFUND.', style: TextStyle(color: Colors.white60, fontSize: 11)),
+          const SizedBox(height: 12),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: ['PENDING', 'PAID', 'REJECTED', 'ALL'].map((f) {
+                final sel = wdFilter == f;
+                return GestureDetector(
+                  onTap: () => setState(() => wdFilter = f),
+                  child: Container(
+                    margin: const EdgeInsets.only(right: 8),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: sel ? Colors.orange : kCardColor,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: sel ? Colors.orange : kBorderColor),
+                    ),
+                    child: Text(f, style: TextStyle(color: sel ? Colors.black : Colors.white70, fontSize: 11, fontWeight: FontWeight.bold)),
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+          const SizedBox(height: 14),
+          if (list.isEmpty)
+            const Center(child: Padding(padding: EdgeInsets.all(32), child: Text('No withdraw requests in this filter.', style: TextStyle(color: Colors.white54))))
+          else
+            ...list.map((req) {
+              final isPending = req.status == 'PENDING';
+              return Container(
+                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(color: kCardColor, borderRadius: BorderRadius.circular(14), border: Border.all(color: kBorderColor)),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text('${req.userIgn} (${req.userUid})', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12)),
+                        Text('₹${req.amount.toStringAsFixed(0)}', style: const TextStyle(color: Colors.orange, fontWeight: FontWeight.w900, fontSize: 16)),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        Expanded(child: Text('UPI: ${req.upiId}', style: const TextStyle(color: kPurpleLight, fontSize: 12, fontWeight: FontWeight.bold))),
+                        GestureDetector(
+                          onTap: () {
+                            Clipboard.setData(ClipboardData(text: req.upiId));
+                            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('UPI ID Copied!')));
+                          },
+                          child: const Icon(Icons.copy, color: kPurpleLight, size: 16),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(req.date, style: const TextStyle(color: Colors.white54, fontSize: 10)),
+                        Text(req.status, style: TextStyle(color: isPending ? Colors.orange : (req.status == 'PAID' ? kGreen : kRed), fontSize: 10, fontWeight: FontWeight.bold)),
+                      ],
+                    ),
+                    if (isPending) ...[
                       const SizedBox(height: 10),
                       Row(
                         children: [
                           Expanded(
-                            child: OutlinedButton.icon(
-                              onPressed: () => _showEditMatchDialog(m),
-                              icon: const Icon(Icons.edit, size: 15),
-                              label: const Text('EDIT', style: TextStyle(fontSize: 10)),
-                              style: OutlinedButton.styleFrom(foregroundColor: Colors.amber, side: const BorderSide(color: Colors.amber), padding: const EdgeInsets.symmetric(horizontal: 4)),
+                            child: ElevatedButton(
+                              onPressed: () => appStore.markWithdrawPaid(req),
+                              style: ElevatedButton.styleFrom(backgroundColor: kGreen, foregroundColor: Colors.black, padding: const EdgeInsets.symmetric(vertical: 8)),
+                              child: const Text('MARK PAID', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900)),
                             ),
                           ),
-                          const SizedBox(width: 6),
+                          const SizedBox(width: 8),
                           Expanded(
-                            child: OutlinedButton.icon(
-                              onPressed: () => _showRoomDialog(m),
-                              icon: const Icon(Icons.key, size: 15),
-                              label: const Text('ROOM ID', style: TextStyle(fontSize: 10)),
-                              style: OutlinedButton.styleFrom(foregroundColor: Colors.white, side: const BorderSide(color: kBorderColor), padding: const EdgeInsets.symmetric(horizontal: 4)),
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: ElevatedButton.icon(
-                              onPressed: () => _showResultDialog(m),
-                              icon: const Icon(Icons.emoji_events, size: 15),
-                              label: const Text('RESULT', style: TextStyle(fontSize: 10)),
-                              style: ElevatedButton.styleFrom(backgroundColor: kGreen, foregroundColor: Colors.black, padding: const EdgeInsets.symmetric(horizontal: 4)),
+                            child: OutlinedButton(
+                              onPressed: () => appStore.rejectWithdrawRequest(req),
+                              style: OutlinedButton.styleFrom(foregroundColor: kRed, side: const BorderSide(color: kRed), padding: const EdgeInsets.symmetric(vertical: 8)),
+                              child: const Text('REJECT + REFUND', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
                             ),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 8),
-                      SizedBox(
-                        width: double.infinity,
-                        child: OutlinedButton.icon(
-                          onPressed: () => _showPlayersListDialog(m),
-                          icon: const Icon(Icons.group, size: 16),
-                          label: Text('VIEW JOINED PLAYERS (${m.joinedPlayers.length}/${m.totalSlots})', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                          style: OutlinedButton.styleFrom(foregroundColor: kPurpleLight, side: BorderSide(color: kPurpleLight.withOpacity(0.6))),
-                        ),
-                      ),
                     ],
+                  ],
+                ),
+              );
+            }),
+        ],
+      ),
+    );
+  }
+
+  // ==================== TAB 3: DEPOSIT ====================
+  Widget _buildDepositTab() {
+    final list = appStore.depositRequests.where((r) {
+      if (depFilter == 'ALL') return true;
+      return r.status == depFilter;
+    }).toList();
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('DEPOSIT / ADD CASH REQUESTS', style: TextStyle(color: kBlue, fontWeight: FontWeight.w900, fontSize: 14)),
+          const SizedBox(height: 4),
+          const Text('UPI me payment verify karke UTR match karein, phir APPROVE (+COINS) dabayein.', style: TextStyle(color: Colors.white60, fontSize: 11)),
+          const SizedBox(height: 12),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: ['PENDING', 'APPROVED', 'REJECTED', 'ALL'].map((f) {
+                final sel = depFilter == f;
+                return GestureDetector(
+                  onTap: () => setState(() => depFilter = f),
+                  child: Container(
+                    margin: const EdgeInsets.only(right: 8),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: sel ? kBlue : kCardColor,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: sel ? kBlue : kBorderColor),
+                    ),
+                    child: Text(f, style: TextStyle(color: sel ? Colors.white : Colors.white70, fontSize: 11, fontWeight: FontWeight.bold)),
                   ),
                 );
-              }),
-            const SizedBox(height: 40),
-          ],
-        ),
+              }).toList(),
+            ),
+          ),
+          const SizedBox(height: 14),
+          if (list.isEmpty)
+            const Center(child: Padding(padding: EdgeInsets.all(32), child: Text('No deposit requests in this filter.', style: TextStyle(color: Colors.white54))))
+          else
+            ...list.map((req) {
+              final isPending = req.status == 'PENDING';
+              return Container(
+                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(color: kCardColor, borderRadius: BorderRadius.circular(14), border: Border.all(color: kBorderColor)),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text('${req.userIgn} (${req.userUid})', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12)),
+                        Text('₹${req.amount.toStringAsFixed(0)}', style: const TextStyle(color: kGreen, fontWeight: FontWeight.w900, fontSize: 16)),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Text('UTR: ${req.utr}', style: const TextStyle(color: Colors.amber, fontSize: 12, fontWeight: FontWeight.bold)),
+                    const SizedBox(height: 4),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(req.date, style: const TextStyle(color: Colors.white54, fontSize: 10)),
+                        Text(req.status, style: TextStyle(color: isPending ? Colors.orange : (req.status == 'APPROVED' ? kGreen : kRed), fontSize: 10, fontWeight: FontWeight.bold)),
+                      ],
+                    ),
+                    if (isPending) ...[
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: ElevatedButton(
+                              onPressed: () => appStore.approveDepositRequest(req),
+                              style: ElevatedButton.styleFrom(backgroundColor: kGreen, foregroundColor: Colors.black, padding: const EdgeInsets.symmetric(vertical: 8)),
+                              child: const Text('APPROVE (+COINS)', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900)),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: OutlinedButton(
+                              onPressed: () => appStore.rejectDepositRequest(req),
+                              style: OutlinedButton.styleFrom(foregroundColor: kRed, side: const BorderSide(color: kRed), padding: const EdgeInsets.symmetric(vertical: 8)),
+                              child: const Text('REJECT', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
+              );
+            }),
+        ],
+      ),
+    );
+  }
+
+  // ==================== TAB 4: USERS ====================
+  Widget _buildUsersTab() {
+    final q = userSearch.trim().toLowerCase();
+    final list = appStore.allUsers.where((u) {
+      if (q.isEmpty) return true;
+      final name = (u['name'] ?? '').toString().toLowerCase();
+      final phone = (u['phone'] ?? '').toString().toLowerCase();
+      final uid = (u['ffUid'] ?? '').toString().toLowerCase();
+      return name.contains(q) || phone.contains(q) || uid.contains(q);
+    }).toList();
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('ALL USERS DATA', style: TextStyle(color: kPurpleLight, fontWeight: FontWeight.w900, fontSize: 14)),
+          const SizedBox(height: 4),
+          const Text('Har registered player ka Naam, Phone, FF UID, Wallet aur Stats.', style: TextStyle(color: Colors.white60, fontSize: 11)),
+          const SizedBox(height: 12),
+          TextField(
+            style: const TextStyle(color: Colors.white),
+            onChanged: (v) => setState(() => userSearch = v),
+            decoration: const InputDecoration(
+              hintText: 'Search by Name / Phone / FF UID',
+              hintStyle: TextStyle(color: Colors.white38),
+              prefixIcon: Icon(Icons.search, color: kPurpleLight),
+              enabledBorder: OutlineInputBorder(borderSide: BorderSide(color: kBorderColor)),
+              focusedBorder: OutlineInputBorder(borderSide: BorderSide(color: kPurpleLight)),
+            ),
+          ),
+          const SizedBox(height: 14),
+          if (list.isEmpty)
+            const Center(child: Padding(padding: EdgeInsets.all(32), child: Text('Koi user nahi mila.', style: TextStyle(color: Colors.white54))))
+          else
+            ...list.map((u) {
+              return Container(
+                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(color: kCardColor, borderRadius: BorderRadius.circular(14), border: Border.all(color: kBorderColor)),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text('${u['name'] ?? 'PLAYER'}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 13)),
+                        Text('Dep ₹${(u['deposit'] ?? 0).toStringAsFixed(0)} | Win ₹${(u['winnings'] ?? 0).toStringAsFixed(0)}', style: const TextStyle(color: kGreen, fontWeight: FontWeight.bold, fontSize: 11)),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text('Phone: ${u['phone'] ?? ''} • FF UID: ${u['ffUid'] ?? ''}', style: const TextStyle(color: Colors.white70, fontSize: 11)),
+                    Text('Played: ${u['playedCount'] ?? 0} • Kills: ${u['userKills'] ?? 0} • Joined: ${u['createdAt'] ?? ''}', style: const TextStyle(color: Colors.white54, fontSize: 10)),
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                      onPressed: () => _showUserAdjustDialog(u),
+                      icon: const Icon(Icons.tune, size: 14),
+                      label: const Text('ADJUST WALLET', style: TextStyle(fontSize: 10)),
+                      style: OutlinedButton.styleFrom(foregroundColor: kBlue, side: const BorderSide(color: kBlue), padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6)),
+                    ),
+                  ],
+                ),
+              );
+            }),
+        ],
+      ),
+    );
+  }
+
+  // ==================== TAB 5: SETTINGS ====================
+  Widget _buildSettingsTab() {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(color: kCardColor, borderRadius: BorderRadius.circular(16), border: Border.all(color: kGreen.withOpacity(0.6))),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('PAYMENT SETTINGS (UPI / QR / LIMITS)', style: TextStyle(color: kGreen, fontWeight: FontWeight.w900, fontSize: 13)),
+                const SizedBox(height: 10),
+                _adminField(upiCtrl, 'Admin UPI ID'),
+                const SizedBox(height: 8),
+                _adminField(qrCtrl, 'QR Image URL (optional)'),
+                const SizedBox(height: 8),
+                Row(children: [
+                  Expanded(child: _adminField(minDepCtrl, 'Min Dep ₹')),
+                  const SizedBox(width: 8),
+                  Expanded(child: _adminField(maxDepCtrl, 'Max Dep ₹')),
+                ]),
+                const SizedBox(height: 8),
+                Row(children: [
+                  Expanded(child: _adminField(minWdCtrl, 'Min Wd ₹')),
+                  const SizedBox(width: 8),
+                  Expanded(child: _adminField(maxWdCtrl, 'Max Wd ₹')),
+                ]),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  height: 44,
+                  child: ElevatedButton(
+                    onPressed: _savePaymentSettings,
+                    style: ElevatedButton.styleFrom(backgroundColor: kGreen, foregroundColor: Colors.black),
+                    child: const Text('SAVE PAYMENT SETTINGS', style: TextStyle(fontWeight: FontWeight.w900)),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(color: kCardColor, borderRadius: BorderRadius.circular(16), border: Border.all(color: kPurpleLight.withOpacity(0.5))),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('NOTICE BOARD UPDATE', style: TextStyle(color: kPurpleLight, fontWeight: FontWeight.w900, fontSize: 13)),
+                const SizedBox(height: 10),
+                _adminField(noticeCtrl, 'Home Screen Notice Text'),
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  height: 44,
+                  child: ElevatedButton(
+                    onPressed: () async {
+                      await appStore.updateNotice(noticeCtrl.text);
+                      if (!context.mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Notice Updated!'), backgroundColor: kGreen));
+                    },
+                    style: ElevatedButton.styleFrom(backgroundColor: kPurple, foregroundColor: Colors.white),
+                    child: const Text('UPDATE NOTICE', style: TextStyle(fontWeight: FontWeight.w900)),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(color: kCardColor, borderRadius: BorderRadius.circular(16), border: Border.all(color: kBorderColor)),
+            child: const Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('SUMMARY', style: TextStyle(color: Colors.white70, fontWeight: FontWeight.w900, fontSize: 13)),
+                SizedBox(height: 8),
+                Text('• Matches: Total / Edit / Room ID / Result / Joined Players', style: TextStyle(color: Colors.white60, fontSize: 11)),
+                SizedBox(height: 4),
+                Text('• Withdraw & Deposit: Filter Pending / Paid / Rejected', style: TextStyle(color: Colors.white60, fontSize: 11)),
+                SizedBox(height: 4),
+                Text('• Users: Search + Manual Wallet Adjust', style: TextStyle(color: Colors.white60, fontSize: 11)),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -2715,7 +2985,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
       controller: ctrl,
       style: const TextStyle(color: Colors.white, fontSize: 13),
       decoration: InputDecoration(
-        labelText: label, labelStyle: const TextStyle(color: Colors.white60, fontSize: 12),
+        labelText: label,
+        labelStyle: const TextStyle(color: Colors.white60, fontSize: 12),
         enabledBorder: const OutlineInputBorder(borderSide: BorderSide(color: kBorderColor)),
         focusedBorder: const OutlineInputBorder(borderSide: BorderSide(color: kPurpleLight)),
       ),
