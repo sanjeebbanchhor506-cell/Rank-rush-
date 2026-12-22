@@ -156,6 +156,10 @@ class RankRushStore extends ChangeNotifier {
   String adminUpiId = 'rankrush@upi';
   String adminQrUrl = '';
   double minDeposit = 10, maxDeposit = 10000, minWithdraw = 10, maxWithdraw = 10000;
+  String adminPin = '1234';
+  String supportWhatsapp = '919876543210';
+  String supportTelegram = 'https://t.me/rankrush';
+  String supportEmail = 'support@rankrush.com';
 
   List<MatchItem> matches = [];
   List<Map<String, dynamic>> weeklyLeaderboard = [];
@@ -295,6 +299,10 @@ class RankRushStore extends ChangeNotifier {
       maxDeposit = (d['maxDeposit'] ?? 10000).toDouble();
       minWithdraw = (d['minWithdraw'] ?? 10).toDouble();
       maxWithdraw = (d['maxWithdraw'] ?? 10000).toDouble();
+      adminPin = (d['adminPin'] ?? '1234').toString();
+      supportWhatsapp = d['supportWhatsapp'] ?? supportWhatsapp;
+      supportTelegram = d['supportTelegram'] ?? supportTelegram;
+      supportEmail = d['supportEmail'] ?? supportEmail;
       weeklyLeaderboard = List<Map<String, dynamic>>.from(d['weeklyLeaderboard'] ?? []);
       monthlyLeaderboard = List<Map<String, dynamic>>.from(d['monthlyLeaderboard'] ?? []);
       notifyListeners();
@@ -446,6 +454,71 @@ class RankRushStore extends ChangeNotifier {
       await _db.collection('users').doc(targetAuthUid).update({'winnings': FieldValue.increment(addWinnings)});
       await _db.collection('transactions').add(WalletTransaction(authUid: targetAuthUid, userIgn: 'PLAYER', type: 'ADMIN_ADJUST', amount: addWinnings.abs(), status: 'SUCCESS', date: _nowStr(), remark: '${addWinnings > 0 ? '+' : '-'} ₹${addWinnings.abs().toStringAsFixed(0)} Winnings (Admin)', timestamp: DateTime.now().millisecondsSinceEpoch).toMap());
     }
+  }
+
+
+  List<MatchItem> get myMatches {
+    return matches.where((m) => m.joinedUids.contains(authUid)).toList();
+  }
+
+  int get pendingMyMatchesCount {
+    return myMatches.where((m) => m.status == 'UPCOMING' || m.status == 'ONGOING').length;
+  }
+
+  String get myReferralCode {
+    final base = currentUid.trim().isNotEmpty ? currentUid.trim() : (authUid.length >= 6 ? authUid.substring(0, 6) : authUid);
+    return 'RR-${base.toUpperCase()}';
+  }
+
+  Future<void> updateProfileInfo({required String name, required String phone, required String ffUid}) async {
+    if (authUid.isEmpty) return;
+    currentIgn = name.trim();
+    currentPhone = phone.trim();
+    currentUid = ffUid.trim();
+    await _db.collection('users').doc(authUid).update({
+      'name': name.trim(),
+      'phone': phone.trim(),
+      'ffUid': ffUid.trim(),
+    });
+    notifyListeners();
+  }
+
+  Future<void> updateAdminSettings({
+    required String pin,
+    required String whatsapp,
+    required String telegram,
+    required String email,
+  }) async {
+    adminPin = pin.trim().isEmpty ? '1234' : pin.trim();
+    supportWhatsapp = whatsapp.trim();
+    supportTelegram = telegram.trim();
+    supportEmail = email.trim();
+    await _db.collection('settings').doc('global').set({
+      'adminPin': adminPin,
+      'supportWhatsapp': supportWhatsapp,
+      'supportTelegram': supportTelegram,
+      'supportEmail': supportEmail,
+    }, SetOptions(merge: true));
+    notifyListeners();
+  }
+
+  Future<void> cancelAndRefundMatch(MatchItem m) async {
+    for (final uid in m.joinedUids) {
+      await _db.collection('users').doc(uid).update({
+        'deposit': FieldValue.increment(m.entryFee),
+      });
+      await _db.collection('transactions').add(WalletTransaction(
+        authUid: uid,
+        userIgn: 'PLAYER',
+        type: 'MATCH_REFUND',
+        amount: m.entryFee,
+        status: 'SUCCESS',
+        date: _nowStr(),
+        remark: 'Refund for Cancelled Match ${m.id}',
+        timestamp: DateTime.now().millisecondsSinceEpoch,
+      ).toMap());
+    }
+    await _db.collection('matches').doc(m.docId).delete();
   }
 
   Future<void> declareMatchResult({
@@ -911,17 +984,25 @@ class HomeScreen extends StatelessWidget {
 
   Widget _buildQuickActions(BuildContext context) {
     final actions = [
-      {'icon': Icons.sports_esports, 'label': 'Play', 'color': kPurpleLight},
+      {'icon': Icons.sports_esports, 'label': 'My Matches', 'color': kPurpleLight},
       {'icon': Icons.add_card, 'label': 'Add Cash', 'color': kGreen},
-      {'icon': Icons.emoji_events, 'label': 'Ranking', 'color': Colors.amber},
-      {'icon': Icons.card_giftcard, 'label': 'Refer', 'color': kBlue},
+      {'icon': Icons.emoji_events, 'label': 'Leaderboard', 'color': Colors.amber},
+      {'icon': Icons.help_outline, 'label': 'Support', 'color': kBlue},
     ];
     return Row(
       children: actions.map((a) {
         return Expanded(
           child: GestureDetector(
             onTap: () {
-              if (a['label'] == 'Add Cash') Navigator.push(context, MaterialPageRoute(builder: (_) => const AddCashScreen()));
+              if (a['label'] == 'Add Cash') {
+                Navigator.push(context, MaterialPageRoute(builder: (_) => const AddCashScreen()));
+              } else if (a['label'] == 'My Matches') {
+                Navigator.push(context, MaterialPageRoute(builder: (_) => const MyMatchesScreen()));
+              } else if (a['label'] == 'Leaderboard') {
+                // handled by bottom tab
+              } else if (a['label'] == 'Support') {
+                Navigator.push(context, MaterialPageRoute(builder: (_) => const ProfileScreen()));
+              }
             },
             child: Container(
               margin: const EdgeInsets.symmetric(horizontal: 4), padding: const EdgeInsets.symmetric(vertical: 14),
@@ -1900,7 +1981,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: kPurple),
             onPressed: () {
-              if (pinCtrl.text.trim() == '1234') {
+              if (pinCtrl.text.trim() == appStore.adminPin) {
                 Navigator.pop(ctx);
                 Navigator.push(context, MaterialPageRoute(builder: (_) => const AdminPanelScreen()));
               } else {
@@ -1975,13 +2056,73 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ],
           ),
           const SizedBox(height: 20),
-          _menuCard(icon: Icons.person_outline, title: 'PERSONAL INFO', subtitle: 'EDIT PROFILE'),
+          GestureDetector(
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const MyMatchesScreen())),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+              decoration: BoxDecoration(
+                color: kCardColor,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: kPurpleLight.withOpacity(0.6)),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 40, height: 40,
+                    decoration: BoxDecoration(color: kPurple.withOpacity(0.25), borderRadius: BorderRadius.circular(10), border: Border.all(color: kPurpleLight)),
+                    child: const Icon(Icons.sports_esports, color: kPurpleLight, size: 20),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('MY MATCHES', style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w800, letterSpacing: 0.5)),
+                        const SizedBox(height: 3),
+                        Text('${appStore.myMatches.length} Joined • ${appStore.pendingMyMatchesCount} Upcoming/Ongoing', style: const TextStyle(color: kPurpleLight, fontSize: 10, fontWeight: FontWeight.w600)),
+                      ],
+                    ),
+                  ),
+                  if (appStore.pendingMyMatchesCount > 0)
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(color: kGreen, borderRadius: BorderRadius.circular(10)),
+                      child: Text('${appStore.pendingMyMatchesCount}', style: const TextStyle(color: Colors.black, fontSize: 11, fontWeight: FontWeight.w900)),
+                    ),
+                  const SizedBox(width: 6),
+                  const Icon(Icons.chevron_right, color: kPurpleLight, size: 20),
+                ],
+              ),
+            ),
+          ),
           const SizedBox(height: 10),
-          _menuCard(icon: Icons.bar_chart, title: 'GAME STATISTICS', subtitle: 'LIFETIME DATA'),
+          _menuCard(
+            icon: Icons.person_outline,
+            title: 'PERSONAL INFO',
+            subtitle: 'EDIT PROFILE',
+            onTap: () => _showEditProfileDialog(context),
+          ),
           const SizedBox(height: 10),
-          _menuCard(icon: Icons.share_outlined, title: 'REFER & EARN', subtitle: 'REDEEM BONUS'),
+          _menuCard(
+            icon: Icons.bar_chart,
+            title: 'GAME STATISTICS',
+            subtitle: 'LIFETIME DATA',
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const GameStatsScreen())),
+          ),
           const SizedBox(height: 10),
-          _menuCard(icon: Icons.help_outline, title: 'SUPPORT', subtitle: '24/7 LIVE HELP'),
+          _menuCard(
+            icon: Icons.share_outlined,
+            title: 'REFER & EARN',
+            subtitle: 'SHARE REFERRAL CODE',
+            onTap: () => _showReferDialog(context),
+          ),
+          const SizedBox(height: 10),
+          _menuCard(
+            icon: Icons.help_outline,
+            title: 'SUPPORT',
+            subtitle: '24/7 LIVE HELP',
+            onTap: () => _showSupportDialog(context),
+          ),
           const SizedBox(height: 28),
           GestureDetector(
             onTap: _onSecretFooterTap, behavior: HitTestBehavior.opaque,
@@ -2010,8 +2151,141 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  Widget _menuCard({required IconData icon, required String title, required String subtitle}) {
-    return Container(
+  void _showEditProfileDialog(BuildContext context) {
+    final nCtrl = TextEditingController(text: appStore.currentIgn == 'PLAYER' ? '' : appStore.currentIgn);
+    final pCtrl = TextEditingController(text: appStore.currentPhone);
+    final uCtrl = TextEditingController(text: appStore.currentUid);
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: kCardColor,
+        title: const Text('EDIT PROFILE', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15)),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(controller: nCtrl, style: const TextStyle(color: Colors.white), decoration: const InputDecoration(labelText: 'Player Name', labelStyle: TextStyle(color: Colors.white70))),
+            const SizedBox(height: 8),
+            TextField(controller: pCtrl, keyboardType: TextInputType.phone, style: const TextStyle(color: Colors.white), decoration: const InputDecoration(labelText: 'Phone Number', labelStyle: TextStyle(color: Colors.white70))),
+            const SizedBox(height: 8),
+            TextField(controller: uCtrl, keyboardType: TextInputType.number, style: const TextStyle(color: Colors.white), decoration: const InputDecoration(labelText: 'Free Fire UID', labelStyle: TextStyle(color: Colors.white70))),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('CANCEL', style: TextStyle(color: Colors.white54))),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: kPurple),
+            onPressed: () async {
+              if (nCtrl.text.trim().isEmpty || pCtrl.text.trim().isEmpty || uCtrl.text.trim().isEmpty) return;
+              await appStore.updateProfileInfo(name: nCtrl.text, phone: pCtrl.text, ffUid: uCtrl.text);
+              if (!ctx.mounted) return;
+              Navigator.pop(ctx);
+              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Profile Updated!'), backgroundColor: kGreen));
+            },
+            child: const Text('SAVE', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showReferDialog(BuildContext context) {
+    final code = appStore.myReferralCode;
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: kCardColor,
+        title: const Text('REFER & EARN', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('Apne dosto ko ye code share karein:', style: TextStyle(color: Colors.white70, fontSize: 12)),
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              decoration: BoxDecoration(color: kBgColor, borderRadius: BorderRadius.circular(12), border: Border.all(color: kPurpleLight)),
+              child: Text(code, style: const TextStyle(color: kPurpleLight, fontSize: 20, fontWeight: FontWeight.w900, letterSpacing: 1.5)),
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                onPressed: () {
+                  Clipboard.setData(ClipboardData(text: 'Join Rank Rush Free Fire Tournaments! Use my Referral Code: $code'));
+                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Referral text copied!'), backgroundColor: kGreen));
+                },
+                icon: const Icon(Icons.copy, size: 16),
+                label: const Text('COPY & SHARE'),
+                style: ElevatedButton.styleFrom(backgroundColor: kPurple, foregroundColor: Colors.white),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('CLOSE', style: TextStyle(color: Colors.white54))),
+        ],
+      ),
+    );
+  }
+
+  void _showSupportDialog(BuildContext context) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: kCardColor,
+        title: const Text('SUPPORT 24/7', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.chat, color: kGreen),
+              title: const Text('WhatsApp Support', style: TextStyle(color: Colors.white, fontSize: 13)),
+              subtitle: Text(appStore.supportWhatsapp, style: const TextStyle(color: Colors.white54, fontSize: 11)),
+              onTap: () async {
+                final url = 'https://wa.me/${appStore.supportWhatsapp.replaceAll(RegExp(r'[^0-9]'), '')}';
+                if (await canLaunchUrl(Uri.parse(url))) {
+                  await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+                }
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.send, color: kBlue),
+              title: const Text('Telegram Channel', style: TextStyle(color: Colors.white, fontSize: 13)),
+              subtitle: Text(appStore.supportTelegram, style: const TextStyle(color: Colors.white54, fontSize: 11)),
+              onTap: () async {
+                if (appStore.supportTelegram.isNotEmpty && await canLaunchUrl(Uri.parse(appStore.supportTelegram))) {
+                  await launchUrl(Uri.parse(appStore.supportTelegram), mode: LaunchMode.externalApplication);
+                }
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.email, color: Colors.amber),
+              title: const Text('Email Support', style: TextStyle(color: Colors.white, fontSize: 13)),
+              subtitle: Text(appStore.supportEmail, style: const TextStyle(color: Colors.white54, fontSize: 11)),
+              onTap: () async {
+                final url = 'mailto:${appStore.supportEmail}';
+                if (await canLaunchUrl(Uri.parse(url))) {
+                  await launchUrl(Uri.parse(url));
+                }
+              },
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('CLOSE', style: TextStyle(color: Colors.white54))),
+        ],
+      ),
+    );
+  }
+
+  Widget _menuCard({
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    VoidCallback? onTap,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
       decoration: BoxDecoration(color: kCardColor, borderRadius: BorderRadius.circular(16), border: Border.all(color: kBorderColor)),
       child: Row(
@@ -2031,6 +2305,119 @@ class _ProfileScreenState extends State<ProfileScreen> {
           const Icon(Icons.chevron_right, color: Color(0xFF6B7280), size: 20),
         ],
       ),
+      ),
+    );
+  }
+}
+
+class GameStatsScreen extends StatelessWidget {
+  const GameStatsScreen({super.key});
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: kBgColor,
+      appBar: AppBar(backgroundColor: kCardColor, title: const Text('GAME STATISTICS', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 16)), iconTheme: const IconThemeData(color: kPurpleLight)),
+      body: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          children: [
+            _statTile('Total Matches Played', '${appStore.playedCount}', Colors.white),
+            const SizedBox(height: 12),
+            _statTile('Total Kills', '${appStore.userKills}', kPurpleLight),
+            const SizedBox(height: 12),
+            _statTile('Total Winnings', '₹${appStore.winnings.toStringAsFixed(0)}', kGreen),
+            const SizedBox(height: 12),
+            _statTile('Total Deposit', '₹${appStore.deposit.toStringAsFixed(0)}', kBlue),
+            const SizedBox(height: 12),
+            _statTile('Total Balance', '₹${appStore.totalBalance.toStringAsFixed(0)}', Colors.amber),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _statTile(String title, String value, Color color) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(color: kCardColor, borderRadius: BorderRadius.circular(16), border: Border.all(color: kBorderColor)),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(title, style: const TextStyle(color: Colors.white70, fontSize: 13, fontWeight: FontWeight.w600)),
+          Text(value, style: TextStyle(color: color, fontSize: 20, fontWeight: FontWeight.w900)),
+        ],
+      ),
+    );
+  }
+}
+
+class MyMatchesScreen extends StatelessWidget {
+  const MyMatchesScreen({super.key});
+  @override
+  Widget build(BuildContext context) {
+    final list = appStore.myMatches;
+    return Scaffold(
+      backgroundColor: kBgColor,
+      appBar: AppBar(backgroundColor: kCardColor, title: Text('MY MATCHES (${list.length})', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 16)), iconTheme: const IconThemeData(color: kPurpleLight)),
+      body: list.isEmpty
+          ? const Center(child: Text('Aapne abhi tak koi match join nahi kiya.', style: TextStyle(color: Colors.white54)))
+          : ListView.builder(
+              padding: const EdgeInsets.all(16),
+              itemCount: list.length,
+              itemBuilder: (_, i) {
+                final m = list[i];
+                return Container(
+                  margin: const EdgeInsets.only(bottom: 12),
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(color: kCardColor, borderRadius: BorderRadius.circular(16), border: Border.all(color: kBorderColor)),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text('${m.id} • ${m.game}', style: const TextStyle(color: kPurpleLight, fontWeight: FontWeight.w900, fontSize: 13)),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(color: m.status == 'UPCOMING' ? kPurple : (m.status == 'ONGOING' ? Colors.orange : kGreen), borderRadius: BorderRadius.circular(6)),
+                            child: Text(m.status, style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(m.title, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13)),
+                      const SizedBox(height: 4),
+                      Text('Time: ${m.time} | Entry: ₹${m.entryFee.toStringAsFixed(0)}', style: const TextStyle(color: Colors.white70, fontSize: 11)),
+                      const SizedBox(height: 10),
+                      if (m.roomId.isNotEmpty)
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(color: kBgColor, borderRadius: BorderRadius.circular(10), border: Border.all(color: kGreen.withOpacity(0.6))),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text('Room ID: ${m.roomId}  |  Pass: ${m.roomPass}', style: const TextStyle(color: kGreen, fontSize: 12, fontWeight: FontWeight.bold)),
+                              GestureDetector(
+                                onTap: () {
+                                  Clipboard.setData(ClipboardData(text: 'Room ID: ${m.roomId} Pass: ${m.roomPass}'));
+                                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Room Details Copied!')));
+                                },
+                                child: const Icon(Icons.copy, color: kGreen, size: 16),
+                              ),
+                            ],
+                          ),
+                        )
+                      else
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(color: kBgColor, borderRadius: BorderRadius.circular(10), border: Border.all(color: kBorderColor)),
+                          child: const Text('Room ID & Password match se pehle yahan mil jayega.', style: TextStyle(color: Colors.white54, fontSize: 11)),
+                        ),
+                    ],
+                  ),
+                );
+              },
+            ),
     );
   }
 }
@@ -2123,6 +2510,33 @@ class _AdminPanelScreenState extends State<AdminPanelScreen>
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('New Match Created Online!'), backgroundColor: kGreen),
+    );
+  }
+
+  void _confirmCancelMatch(MatchItem m) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: kCardColor,
+        title: Text('Cancel Match ${m.id}?', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15)),
+        content: Text(
+          'Is match ko cancel/delete karein? Jitne players (${m.joinedSlots}) joined hain sabki Entry Fee ₹${m.entryFee.toStringAsFixed(0)} automatically unke wallet me refund ho jayegi.',
+          style: const TextStyle(color: Colors.white70, fontSize: 12),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('NO', style: TextStyle(color: Colors.white54))),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: kRed),
+            onPressed: () async {
+              await appStore.cancelAndRefundMatch(m);
+              if (!ctx.mounted) return;
+              Navigator.pop(ctx);
+              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Match Cancelled & Entry Fees Refunded!'), backgroundColor: kGreen));
+            },
+            child: const Text('YES, CANCEL + REFUND', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
     );
   }
 
@@ -2298,6 +2712,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen>
     final killsCtrl = TextEditingController();
     final prizeCtrl = TextEditingController(text: m.prize.toStringAsFixed(0));
     bool weekly = true;
+    bool autoCalcPrize = true;
 
     showDialog(
       context: context,
@@ -2324,7 +2739,19 @@ class _AdminPanelScreenState extends State<AdminPanelScreen>
                   onChanged: (v) => setS(() => selectedPlayer = v!),
                 ),
                 const SizedBox(height: 10),
-                TextField(controller: killsCtrl, keyboardType: TextInputType.number, style: const TextStyle(color: Colors.white), decoration: const InputDecoration(labelText: 'Kills', labelStyle: TextStyle(color: Colors.white70))),
+                TextField(
+                  controller: killsCtrl,
+                  keyboardType: TextInputType.number,
+                  style: const TextStyle(color: Colors.white),
+                  onChanged: (v) {
+                    if (autoCalcPrize) {
+                      int k = int.tryParse(v) ?? 0;
+                      double p = k > 0 ? (k * m.perKill) : m.prize;
+                      prizeCtrl.text = p.toStringAsFixed(0);
+                    }
+                  },
+                  decoration: const InputDecoration(labelText: 'Kills (Prize auto-calc: Kills × Per Kill)', labelStyle: TextStyle(color: Colors.white70)),
+                ),
                 const SizedBox(height: 10),
                 TextField(controller: prizeCtrl, keyboardType: TextInputType.number, style: const TextStyle(color: Colors.white), decoration: const InputDecoration(labelText: 'Prize Amount ₹', labelStyle: TextStyle(color: Colors.white70))),
                 const SizedBox(height: 10),
@@ -2594,14 +3021,26 @@ class _AdminPanelScreenState extends State<AdminPanelScreen>
                       ],
                     ),
                     const SizedBox(height: 6),
-                    SizedBox(
-                      width: double.infinity,
-                      child: OutlinedButton.icon(
-                        onPressed: () => _showPlayersListDialog(m),
-                        icon: const Icon(Icons.group, size: 15),
-                        label: Text('VIEW JOINED PLAYERS (${m.joinedPlayers.length}/${m.totalSlots})', style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold)),
-                        style: OutlinedButton.styleFrom(foregroundColor: kPurpleLight, side: BorderSide(color: kPurpleLight.withOpacity(0.6))),
-                      ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: () => _showPlayersListDialog(m),
+                            icon: const Icon(Icons.group, size: 15),
+                            label: Text('PLAYERS (${m.joinedPlayers.length}/${m.totalSlots})', style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold)),
+                            style: OutlinedButton.styleFrom(foregroundColor: kPurpleLight, side: BorderSide(color: kPurpleLight.withOpacity(0.6)), padding: const EdgeInsets.symmetric(horizontal: 4)),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: () => _confirmCancelMatch(m),
+                            icon: const Icon(Icons.delete_outline, size: 15),
+                            label: const Text('CANCEL + REFUND', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold)),
+                            style: OutlinedButton.styleFrom(foregroundColor: kRed, side: const BorderSide(color: kRed), padding: const EdgeInsets.symmetric(horizontal: 4)),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -2953,6 +3392,44 @@ class _AdminPanelScreenState extends State<AdminPanelScreen>
                     },
                     style: ElevatedButton.styleFrom(backgroundColor: kPurple, foregroundColor: Colors.white),
                     child: const Text('UPDATE NOTICE', style: TextStyle(fontWeight: FontWeight.w900)),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(color: kCardColor, borderRadius: BorderRadius.circular(16), border: Border.all(color: Colors.amber.withOpacity(0.6))),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('ADMIN SECURITY & SUPPORT', style: TextStyle(color: Colors.amber, fontWeight: FontWeight.w900, fontSize: 13)),
+                const SizedBox(height: 10),
+                _adminField(pinCtrl, 'Admin Secret PIN (default 1234)'),
+                const SizedBox(height: 8),
+                _adminField(waCtrl, 'Support WhatsApp Number (e.g. 91XXXXXXXXXX)'),
+                const SizedBox(height: 8),
+                _adminField(tgCtrl, 'Support Telegram Link'),
+                const SizedBox(height: 8),
+                _adminField(emailCtrl, 'Support Email'),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  height: 44,
+                  child: ElevatedButton(
+                    onPressed: () async {
+                      await appStore.updateAdminSettings(
+                        pin: pinCtrl.text,
+                        whatsapp: waCtrl.text,
+                        telegram: tgCtrl.text,
+                        email: emailCtrl.text,
+                      );
+                      if (!mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Admin PIN & Support Settings Saved!'), backgroundColor: kGreen));
+                    },
+                    style: ElevatedButton.styleFrom(backgroundColor: Colors.amber, foregroundColor: Colors.black),
+                    child: const Text('SAVE SECURITY & SUPPORT', style: TextStyle(fontWeight: FontWeight.w900)),
                   ),
                 ),
               ],
