@@ -862,7 +862,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 _field(ffUidCtrl, 'Free Fire UID', Icons.numbers, TextInputType.number),
                 const SizedBox(height: 12),
               ],
-              _field(passCtrl, 'Password (min 6 chars)', Icons.lock_outline, TextInputType.text, obscure: true),
+              _field(passCtrl, 'Password (min 6 chars)', Icons.lock_outline, TextInputType.text, true),
               const SizedBox(height: 24),
 
               SizedBox(
