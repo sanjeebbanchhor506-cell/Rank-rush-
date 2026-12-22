@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:http/http.dart' as http;
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -2700,6 +2702,53 @@ class _AdminPanelScreenState extends State<AdminPanelScreen>
   String wdFilter = 'PENDING';
   String userSearch = '';
 
+  bool _uploadingImage = false;
+
+  Future<void> _pickAndUploadImage(TextEditingController ctrl, StateSetter setS) async {
+    try {
+      final picker = ImagePicker();
+      final picked = await picker.pickImage(source: ImageSource.gallery, imageQuality: 70);
+      if (picked == null) return;
+
+      setS(() => _uploadingImage = true);
+
+      final bytes = await picked.readAsBytes();
+      final uri = Uri.parse('https://catbox.moe/user/api.php');
+      final request = http.MultipartRequest('POST', uri);
+      request.fields['reqtype'] = 'fileupload';
+      request.files.add(
+        http.MultipartFile.fromBytes('fileToUpload', bytes, filename: 'banner.jpg'),
+      );
+
+      final streamed = await request.send();
+      final response = await http.Response.fromStream(streamed);
+
+      if (response.statusCode == 200 && response.body.trim().startsWith('http')) {
+        ctrl.text = response.body.trim();
+        setS(() => _uploadingImage = false);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Photo Uploaded Successfully!'), backgroundColor: kGreen),
+          );
+        }
+      } else {
+        setS(() => _uploadingImage = false);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Upload Failed: ${response.statusCode}'), backgroundColor: kRed),
+          );
+        }
+      }
+    } catch (e) {
+      setS(() => _uploadingImage = false);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Upload Failed: $e'), backgroundColor: kRed),
+        );
+      }
+    }
+  }
+
   String selectedGame = 'FREE FIRE';
   String selectedMode = 'BR SOLO';
 
@@ -2849,7 +2898,32 @@ class _AdminPanelScreenState extends State<AdminPanelScreen>
               children: [
                 TextField(controller: eTitle, style: const TextStyle(color: Colors.white), decoration: const InputDecoration(labelText: 'Match Title', labelStyle: TextStyle(color: Colors.white70))),
                 const SizedBox(height: 8),
-                TextField(controller: eImage, style: const TextStyle(color: Colors.white), decoration: const InputDecoration(labelText: 'Photo / Banner URL', labelStyle: TextStyle(color: Colors.white70))),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: eImage,
+                        style: const TextStyle(color: Colors.white),
+                        decoration: const InputDecoration(
+                          labelText: 'Photo / Banner URL',
+                          labelStyle: TextStyle(color: Colors.white70),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    ElevatedButton.icon(
+                      onPressed: _uploadingImage ? null : () async {
+                        await _pickAndUploadImage(eImage, setS);
+                      },
+                      icon: const Icon(Icons.photo_library, size: 16),
+                      label: const Text('PICK', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900)),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: kPurple,
+                        foregroundColor: Colors.white,
+                      ),
+                    ),
+                  ],
+                ),
                 const SizedBox(height: 8),
                 DropdownButtonFormField<String>(
                   value: eGame,
@@ -3161,7 +3235,29 @@ class _AdminPanelScreenState extends State<AdminPanelScreen>
                 const SizedBox(height: 12),
                 _adminField(titleCtrl, 'Match Title'),
                 const SizedBox(height: 8),
-                _adminField(imageCtrl, 'Photo / Banner Image URL'),
+                Row(
+                  children: [
+                    Expanded(child: _adminField(imageCtrl, 'Photo / Banner URL')),
+                    const SizedBox(width: 8),
+                    SizedBox(
+                      height: 48,
+                      child: ElevatedButton.icon(
+                        onPressed: _uploadingImage ? null : () async {
+                          await _pickAndUploadImage(imageCtrl, setState);
+                        },
+                        icon: _uploadingImage
+                            ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                            : const Icon(Icons.photo_library, size: 18),
+                        label: Text(_uploadingImage ? '...' : 'GALLERY', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w900)),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: kPurple,
+                          foregroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
                 const SizedBox(height: 8),
                 Row(
                   children: [
