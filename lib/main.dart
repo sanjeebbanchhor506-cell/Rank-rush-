@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -142,6 +143,7 @@ class WithdrawRequest {
 class RankRushStore extends ChangeNotifier {
   final FirebaseFirestore _db = FirebaseFirestore.instance;
   final FirebaseAuth _auth = FirebaseAuth.instance;
+  final List<StreamSubscription> _subs = [];
 
   bool isLoggedIn = false;
   String authUid = '';
@@ -209,44 +211,78 @@ class RankRushStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<String?> loginOrRegister(String name, String phone, String ffUid) async {
-    if (name.trim().isEmpty || phone.trim().isEmpty || ffUid.trim().isEmpty) {
-      return 'All fields are required!';
-    }
+  String _phoneToEmail(String phone) {
+    final clean = phone.replaceAll(RegExp(r'[^0-9]'), '');
+    return '$clean@rankrush.app';
+  }
+
+  Future<String?> loginUser(String phone, String password) async {
+    final cleanPhone = phone.replaceAll(RegExp(r'[^0-9]'), '');
+    if (cleanPhone.length < 10) return 'Enter valid 10-digit phone number';
+    if (password.trim().length < 6) return 'Password kam se kam 6 characters ka hona chahiye';
     try {
-      UserCredential cred;
-      if (_auth.currentUser == null) {
-        cred = await _auth.signInAnonymously();
-      } else {
-        cred = await _auth.signInAnonymously();
+      final cred = await _auth.signInWithEmailAndPassword(
+        email: _phoneToEmail(cleanPhone),
+        password: password.trim(),
+      );
+      await _bindUser(cred.user!.uid);
+      if (!isLoggedIn) {
+        return 'Account data nahi mila. Kripya Register karein.';
       }
-      final uid = cred.user!.uid;
-      final docRef = _db.collection('users').doc(uid);
-      final existing = await docRef.get();
-      if (existing.exists) {
-        await docRef.update({'name': name.trim(), 'phone': phone.trim(), 'ffUid': ffUid.trim()});
-      } else {
-        await docRef.set({
-          'uid': uid,
-          'name': name.trim(),
-          'phone': phone.trim(),
-          'ffUid': ffUid.trim(),
-          'deposit': 0.0,
-          'winnings': 0.0,
-          'playedCount': 0,
-          'userKills': 0,
-          'createdAt': _nowStr(),
-        });
-      }
-      await _bindUser(uid);
       _startListeners();
       return null;
+    } on FirebaseAuthException catch (e) {
+      if (e.code == 'user-not-found' || e.code == 'invalid-credential' || e.code == 'wrong-password') {
+        return 'Galat Phone Number ya Password! Agar naya user hain toh pehle Register karein.';
+      }
+      return 'Login failed: ${e.message}';
     } catch (e) {
       return 'Login failed: $e';
     }
   }
 
+  Future<String?> registerUser(String name, String phone, String ffUid, String password) async {
+    final cleanPhone = phone.replaceAll(RegExp(r'[^0-9]'), '');
+    if (name.trim().isEmpty) return 'Player Name likhein';
+    if (cleanPhone.length < 10) return 'Enter valid 10-digit phone number';
+    if (ffUid.trim().isEmpty) return 'Free Fire UID likhein';
+    if (password.trim().length < 6) return 'Password kam se kam 6 characters ka hona chahiye';
+    try {
+      final cred = await _auth.createUserWithEmailAndPassword(
+        email: _phoneToEmail(cleanPhone),
+        password: password.trim(),
+      );
+      final uid = cred.user!.uid;
+      final docRef = _db.collection('users').doc(uid);
+      await docRef.set({
+        'uid': uid,
+        'name': name.trim(),
+        'phone': cleanPhone,
+        'ffUid': ffUid.trim(),
+        'deposit': 0.0,
+        'winnings': 0.0,
+        'playedCount': 0,
+        'userKills': 0,
+        'createdAt': _nowStr(),
+      });
+      await _bindUser(uid);
+      _startListeners();
+      return null;
+    } on FirebaseAuthException catch (e) {
+      if (e.code == 'email-already-in-use') {
+        return 'Ye Phone Number pehle se registered hai! Login tab se login karein.';
+      }
+      return 'Register failed: ${e.message}';
+    } catch (e) {
+      return 'Register failed: $e';
+    }
+  }
+
   Future<void> logout() async {
+    for (final sub in _subs) {
+      sub.cancel();
+    }
+    _subs.clear();
     await _auth.signOut();
     isLoggedIn = false;
     authUid = '';
@@ -261,9 +297,14 @@ class RankRushStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _startListeners() {
+    void _startListeners() {
+    for (final sub in _subs) {
+      sub.cancel();
+    }
+    _subs.clear();
+
     // Users
-    _db.collection('users').snapshots().listen((snap) {
+    _subs.add(_db.collection('users').snapshots().listen((snap) {
       allUsers = snap.docs.map((d) {
         final m = d.data();
         m['docId'] = d.id;
@@ -281,10 +322,10 @@ class RankRushStore extends ChangeNotifier {
         }
       }
       notifyListeners();
-    });
+    }));
 
     // Matches
-    _db.collection('matches').snapshots().listen((snap) {
+    _subs.add(_db.collection('matches').snapshots().listen((snap) {
       matches = snap.docs.map((d) => MatchItem.fromDoc(d)).toList();
       matches.sort((a, b) {
         int na = int.tryParse(a.id.replaceAll('#', '')) ?? 0;
@@ -292,10 +333,10 @@ class RankRushStore extends ChangeNotifier {
         return nb.compareTo(na);
       });
       notifyListeners();
-    });
+    }));
 
-    // Global Settings (Notice, UPI, Leaderboards)
-    _db.collection('settings').doc('global').snapshots().listen((doc) {
+    // Global Settings
+    _subs.add(_db.collection('settings').doc('global').snapshots().listen((doc) {
       if (!doc.exists) return;
       final d = doc.data()!;
       noticeText = d['noticeText'] ?? noticeText;
@@ -312,26 +353,26 @@ class RankRushStore extends ChangeNotifier {
       weeklyLeaderboard = List<Map<String, dynamic>>.from(d['weeklyLeaderboard'] ?? []);
       monthlyLeaderboard = List<Map<String, dynamic>>.from(d['monthlyLeaderboard'] ?? []);
       notifyListeners();
-    });
+    }));
 
     // Deposit Requests
-    _db.collection('deposit_requests').snapshots().listen((snap) {
+    _subs.add(_db.collection('deposit_requests').snapshots().listen((snap) {
       depositRequests = snap.docs.map((d) => DepositRequest.fromDoc(d)).toList();
       notifyListeners();
-    });
+    }));
 
     // Withdraw Requests
-    _db.collection('withdraw_requests').snapshots().listen((snap) {
+    _subs.add(_db.collection('withdraw_requests').snapshots().listen((snap) {
       withdrawRequests = snap.docs.map((d) => WithdrawRequest.fromDoc(d)).toList();
       notifyListeners();
-    });
+    }));
 
     // Transactions (current user)
-    _db.collection('transactions').where('authUid', isEqualTo: authUid).snapshots().listen((snap) {
+    _subs.add(_db.collection('transactions').where('authUid', isEqualTo: authUid).snapshots().listen((snap) {
       transactions = snap.docs.map((d) => WalletTransaction.fromDoc(d)).toList();
       transactions.sort((a, b) => b.timestamp.compareTo(a.timestamp));
       notifyListeners();
-    });
+    }));
   }
 
   Future<void> updatePaymentSettings({required String upi, required String qrUrl, required double minDep, required double maxDep, required double minWd, required double maxWd}) async {
@@ -730,11 +771,23 @@ class _LoginScreenState extends State<LoginScreen> {
   final nameCtrl = TextEditingController();
   final phoneCtrl = TextEditingController();
   final ffUidCtrl = TextEditingController();
+  final passCtrl = TextEditingController();
   bool loading = false;
+  bool isRegister = true;
 
   Future<void> _submit() async {
     setState(() => loading = true);
-    final err = await appStore.loginOrRegister(nameCtrl.text, phoneCtrl.text, ffUidCtrl.text);
+    String? err;
+    if (isRegister) {
+      err = await appStore.registerUser(
+        nameCtrl.text,
+        phoneCtrl.text,
+        ffUidCtrl.text,
+        passCtrl.text,
+      );
+    } else {
+      err = await appStore.loginUser(phoneCtrl.text, passCtrl.text);
+    }
     if (!mounted) return;
     setState(() => loading = false);
     if (err == null) {
@@ -754,7 +807,7 @@ class _LoginScreenState extends State<LoginScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const SizedBox(height: 30),
+              const SizedBox(height: 20),
               Center(
                 child: Container(
                   width: 80, height: 80,
@@ -762,17 +815,56 @@ class _LoginScreenState extends State<LoginScreen> {
                   child: const Icon(Icons.local_fire_department, color: kPurpleLight, size: 44),
                 ),
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 18),
               const Center(child: Text('WELCOME TO RANK RUSH', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w900, letterSpacing: 1))),
               const SizedBox(height: 6),
-              const Center(child: Text('Enter your details to join tournaments', style: TextStyle(color: Colors.white54, fontSize: 12))),
-              const SizedBox(height: 30),
-              _field(nameCtrl, 'Player Name (In-Game Name)', Icons.person),
-              const SizedBox(height: 14),
-              _field(phoneCtrl, 'Phone Number', Icons.phone, TextInputType.phone),
-              const SizedBox(height: 14),
-              _field(ffUidCtrl, 'Free Fire UID', Icons.numbers, TextInputType.number),
-              const SizedBox(height: 26),
+              const Center(child: Text('Login ya naya account banayein', style: TextStyle(color: Colors.white54, fontSize: 12))),
+              const SizedBox(height: 20),
+
+              // Toggle Login / Register
+              Container(
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(color: kCardColor, borderRadius: BorderRadius.circular(12), border: Border.all(color: kBorderColor)),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: GestureDetector(
+                        onTap: () => setState(() => isRegister = false),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(vertical: 10),
+                          decoration: BoxDecoration(color: !isRegister ? kPurple : Colors.transparent, borderRadius: BorderRadius.circular(10)),
+                          child: Center(child: Text('LOGIN', style: TextStyle(color: !isRegister ? Colors.white : Colors.white60, fontWeight: FontWeight.w900, fontSize: 12))),
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: GestureDetector(
+                        onTap: () => setState(() => isRegister = true),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(vertical: 10),
+                          decoration: BoxDecoration(color: isRegister ? kPurple : Colors.transparent, borderRadius: BorderRadius.circular(10)),
+                          child: Center(child: Text('REGISTER', style: TextStyle(color: isRegister ? Colors.white : Colors.white60, fontWeight: FontWeight.w900, fontSize: 12))),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 20),
+
+              if (isRegister) ...[
+                _field(nameCtrl, 'Player Name (In-Game Name)', Icons.person),
+                const SizedBox(height: 12),
+              ],
+              _field(phoneCtrl, 'Phone Number (10 digits)', Icons.phone, TextInputType.phone),
+              const SizedBox(height: 12),
+              if (isRegister) ...[
+                _field(ffUidCtrl, 'Free Fire UID', Icons.numbers, TextInputType.number),
+                const SizedBox(height: 12),
+              ],
+              _field(passCtrl, 'Password (min 6 chars)', Icons.lock_outline, TextInputType.text, obscure: true),
+              const SizedBox(height: 24),
+
               SizedBox(
                 width: double.infinity, height: 54,
                 child: ElevatedButton(
@@ -780,7 +872,17 @@ class _LoginScreenState extends State<LoginScreen> {
                   style: ElevatedButton.styleFrom(backgroundColor: kPurple, foregroundColor: Colors.white, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
                   child: loading
                       ? const CircularProgressIndicator(color: Colors.white, strokeWidth: 2)
-                      : const Text('CONTINUE / LOGIN', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 15, letterSpacing: 1)),
+                      : Text(isRegister ? 'CREATE ACCOUNT' : 'LOGIN', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15, letterSpacing: 1)),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Center(
+                child: Text(
+                  isRegister
+                      ? 'Phone Number + Password se account banega, jo baad me kisi bhi phone me recover ho sakega.'
+                      : 'Apna registered Phone Number aur Password daalein.',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.white38, fontSize: 11),
                 ),
               ),
             ],
@@ -790,12 +892,15 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
-  Widget _field(TextEditingController c, String label, IconData icon, [TextInputType type = TextInputType.text]) {
+  Widget _field(TextEditingController c, String label, IconData icon, [TextInputType type = TextInputType.text, bool obscure = false]) {
     return TextField(
-      controller: c, keyboardType: type,
+      controller: c,
+      keyboardType: type,
+      obscureText: obscure,
       style: const TextStyle(color: Colors.white),
       decoration: InputDecoration(
-        labelText: label, labelStyle: const TextStyle(color: Colors.white70),
+        labelText: label,
+        labelStyle: const TextStyle(color: Colors.white70),
         prefixIcon: Icon(icon, color: kPurpleLight, size: 20),
         enabledBorder: const OutlineInputBorder(borderSide: BorderSide(color: kBorderColor)),
         focusedBorder: const OutlineInputBorder(borderSide: BorderSide(color: kPurpleLight)),
