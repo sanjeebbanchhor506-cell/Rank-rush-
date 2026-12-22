@@ -169,6 +169,9 @@ class RankRushStore extends ChangeNotifier {
   List<WithdrawRequest> withdrawRequests = [];
   List<Map<String, dynamic>> allUsers = [];
 
+  int currentTabIndex = 0;
+  void setTab(int i) { currentTabIndex = i; notifyListeners(); }
+
   double get totalBalance => deposit + winnings;
 
   String _nowStr() {
@@ -349,7 +352,7 @@ class RankRushStore extends ChangeNotifier {
     final txId = 'TX$ts';
     final now = _nowStr();
     await _db.collection('deposit_requests').add(DepositRequest(authUid: authUid, userIgn: currentIgn, userUid: currentUid, amount: amount, utr: utr.trim(), status: 'PENDING', date: now, txId: txId).toMap());
-    await _db.collection('transactions').add(WalletTransaction(authUid: authUid, userIgn: currentIgn, type: 'DEPOSIT', amount: amount, status: 'PENDING', date: now, remark: 'UTR: ${utr.trim()} (Pending Approval)', timestamp: ts).toMap());
+    await _db.collection('transactions').doc(txId).set(WalletTransaction(authUid: authUid, userIgn: currentIgn, type: 'DEPOSIT', amount: amount, status: 'PENDING', date: now, remark: 'UTR: ${utr.trim()} (Pending Approval)', timestamp: ts).toMap());
     return null;
   }
 
@@ -357,12 +360,24 @@ class RankRushStore extends ChangeNotifier {
     if (req.status != 'PENDING') return;
     await _db.collection('deposit_requests').doc(req.docId).update({'status': 'APPROVED'});
     await _db.collection('users').doc(req.authUid).update({'deposit': FieldValue.increment(req.amount)});
+    if (req.txId.isNotEmpty) {
+      try {
+        await _db.collection('transactions').doc(req.txId).update({'status': 'SUCCESS', 'remark': 'Deposit Approved (UTR: ${req.utr})'});
+        return;
+      } catch (_) {}
+    }
     await _db.collection('transactions').add(WalletTransaction(authUid: req.authUid, userIgn: req.userIgn, type: 'DEPOSIT', amount: req.amount, status: 'SUCCESS', date: _nowStr(), remark: 'Deposit Approved (UTR: ${req.utr})', timestamp: DateTime.now().millisecondsSinceEpoch).toMap());
   }
 
   Future<void> rejectDepositRequest(DepositRequest req) async {
     if (req.status != 'PENDING') return;
     await _db.collection('deposit_requests').doc(req.docId).update({'status': 'REJECTED'});
+    if (req.txId.isNotEmpty) {
+      try {
+        await _db.collection('transactions').doc(req.txId).update({'status': 'REJECTED', 'remark': 'Deposit Rejected (UTR: ${req.utr})'});
+        return;
+      } catch (_) {}
+    }
     await _db.collection('transactions').add(WalletTransaction(authUid: req.authUid, userIgn: req.userIgn, type: 'DEPOSIT', amount: req.amount, status: 'REJECTED', date: _nowStr(), remark: 'Deposit Rejected (UTR: ${req.utr})', timestamp: DateTime.now().millisecondsSinceEpoch).toMap());
   }
 
@@ -380,13 +395,19 @@ class RankRushStore extends ChangeNotifier {
       await _db.collection('users').doc(authUid).update({'winnings': 0.0, 'deposit': FieldValue.increment(-rem)});
     }
     await _db.collection('withdraw_requests').add(WithdrawRequest(authUid: authUid, userIgn: currentIgn, userUid: currentUid, amount: amount, upiId: upiId.trim(), status: 'PENDING', date: now, txId: txId).toMap());
-    await _db.collection('transactions').add(WalletTransaction(authUid: authUid, userIgn: currentIgn, type: 'WITHDRAW', amount: amount, status: 'PENDING', date: now, remark: 'To UPI: ${upiId.trim()}', timestamp: ts).toMap());
+    await _db.collection('transactions').doc(txId).set(WalletTransaction(authUid: authUid, userIgn: currentIgn, type: 'WITHDRAW', amount: amount, status: 'PENDING', date: now, remark: 'To UPI: ${upiId.trim()}', timestamp: ts).toMap());
     return null;
   }
 
   Future<void> markWithdrawPaid(WithdrawRequest req) async {
     if (req.status != 'PENDING') return;
     await _db.collection('withdraw_requests').doc(req.docId).update({'status': 'PAID'});
+    if (req.txId.isNotEmpty) {
+      try {
+        await _db.collection('transactions').doc(req.txId).update({'status': 'SUCCESS', 'remark': 'Withdraw Paid to ${req.upiId}'});
+        return;
+      } catch (_) {}
+    }
     await _db.collection('transactions').add(WalletTransaction(authUid: req.authUid, userIgn: req.userIgn, type: 'WITHDRAW', amount: req.amount, status: 'SUCCESS', date: _nowStr(), remark: 'Withdraw Paid to ${req.upiId}', timestamp: DateTime.now().millisecondsSinceEpoch).toMap());
   }
 
@@ -394,6 +415,12 @@ class RankRushStore extends ChangeNotifier {
     if (req.status != 'PENDING') return;
     await _db.collection('withdraw_requests').doc(req.docId).update({'status': 'REJECTED'});
     await _db.collection('users').doc(req.authUid).update({'deposit': FieldValue.increment(req.amount)});
+    if (req.txId.isNotEmpty) {
+      try {
+        await _db.collection('transactions').doc(req.txId).update({'status': 'REJECTED', 'remark': 'Withdraw Rejected & Refunded'});
+        return;
+      } catch (_) {}
+    }
     await _db.collection('transactions').add(WalletTransaction(authUid: req.authUid, userIgn: req.userIgn, type: 'WITHDRAW', amount: req.amount, status: 'REJECTED', date: _nowStr(), remark: 'Withdraw Rejected & Refunded', timestamp: DateTime.now().millisecondsSinceEpoch).toMap());
   }
 
@@ -782,20 +809,26 @@ class MainShell extends StatefulWidget {
 }
 
 class _MainShellState extends State<MainShell> {
-  int _currentIndex = 0;
+  int get _currentIndex => appStore.currentTabIndex;
 
   @override
   Widget build(BuildContext context) {
-    final screens = [const HomeScreen(), const GameScreen(), const LeaderboardScreen(), const WalletScreen(), const ProfileScreen()];
     return AnimatedBuilder(
       animation: appStore,
       builder: (context, _) {
+        final screens = [
+          HomeScreen(),
+          GameScreen(),
+          LeaderboardScreen(),
+          WalletScreen(),
+          ProfileScreen(),
+        ];
         return Scaffold(
           backgroundColor: kBgColor,
           body: SafeArea(
             child: Column(
               children: [
-                const RankRushHeader(),
+                RankRushHeader(),
                 Expanded(child: IndexedStack(index: _currentIndex, children: screens)),
               ],
             ),
@@ -804,10 +837,13 @@ class _MainShellState extends State<MainShell> {
             decoration: const BoxDecoration(color: Color(0xFF0A0A0E), border: Border(top: BorderSide(color: kBorderColor, width: 1))),
             child: BottomNavigationBar(
               currentIndex: _currentIndex,
-              onTap: (index) => setState(() => _currentIndex = index),
-              type: BottomNavigationBarType.fixed, backgroundColor: const Color(0xFF0A0A0E),
-              selectedItemColor: kPurpleLight, unselectedItemColor: const Color(0xFF6B7280),
-              selectedFontSize: 11, unselectedFontSize: 11,
+              onTap: (index) => appStore.setTab(index),
+              type: BottomNavigationBarType.fixed,
+              backgroundColor: const Color(0xFF0A0A0E),
+              selectedItemColor: kPurpleLight,
+              unselectedItemColor: const Color(0xFF6B7280),
+              selectedFontSize: 11,
+              unselectedFontSize: 11,
               selectedLabelStyle: const TextStyle(fontWeight: FontWeight.bold, letterSpacing: 0.8),
               unselectedLabelStyle: const TextStyle(fontWeight: FontWeight.w600, letterSpacing: 0.8),
               items: const [
@@ -824,6 +860,7 @@ class _MainShellState extends State<MainShell> {
     );
   }
 }
+
 
 class RankRushHeader extends StatelessWidget {
   const RankRushHeader({super.key});
@@ -999,9 +1036,9 @@ class HomeScreen extends StatelessWidget {
               } else if (a['label'] == 'My Matches') {
                 Navigator.push(context, MaterialPageRoute(builder: (_) => const MyMatchesScreen()));
               } else if (a['label'] == 'Leaderboard') {
-                // handled by bottom tab
+                appStore.setTab(2);
               } else if (a['label'] == 'Support') {
-                Navigator.push(context, MaterialPageRoute(builder: (_) => const ProfileScreen()));
+                showSupportDialog(context);
               }
             },
             child: Container(
@@ -1191,6 +1228,56 @@ void showJoinMatchDialog(BuildContext context, MatchItem m) {
           },
           child: const Text('CONFIRM JOIN', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
         ),
+      ],
+    ),
+  );
+}
+
+void showSupportDialog(BuildContext context) {
+  showDialog(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      backgroundColor: kCardColor,
+      title: const Text('SUPPORT 24/7', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16)),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ListTile(
+            leading: const Icon(Icons.chat, color: kGreen),
+            title: const Text('WhatsApp Support', style: TextStyle(color: Colors.white, fontSize: 13)),
+            subtitle: Text(appStore.supportWhatsapp, style: const TextStyle(color: Colors.white54, fontSize: 11)),
+            onTap: () async {
+              final url = 'https://wa.me/${appStore.supportWhatsapp.replaceAll(RegExp(r'[^0-9]'), '')}';
+              if (await canLaunchUrl(Uri.parse(url))) {
+                await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+              }
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.send, color: kBlue),
+            title: const Text('Telegram Channel', style: TextStyle(color: Colors.white, fontSize: 13)),
+            subtitle: Text(appStore.supportTelegram, style: const TextStyle(color: Colors.white54, fontSize: 11)),
+            onTap: () async {
+              if (appStore.supportTelegram.isNotEmpty && await canLaunchUrl(Uri.parse(appStore.supportTelegram))) {
+                await launchUrl(Uri.parse(appStore.supportTelegram), mode: LaunchMode.externalApplication);
+              }
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.email, color: Colors.amber),
+            title: const Text('Email Support', style: TextStyle(color: Colors.white, fontSize: 13)),
+            subtitle: Text(appStore.supportEmail, style: const TextStyle(color: Colors.white54, fontSize: 11)),
+            onTap: () async {
+              final url = 'mailto:${appStore.supportEmail}';
+              if (await canLaunchUrl(Uri.parse(url))) {
+                await launchUrl(Uri.parse(url));
+              }
+            },
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('CLOSE', style: TextStyle(color: Colors.white54))),
       ],
     ),
   );
@@ -1869,6 +1956,7 @@ Widget _buildTxTile(WalletTransaction tx) {
   Color c = kGreen;
   IconData icon = Icons.arrow_downward;
   if (tx.type == 'WITHDRAW' || tx.type == 'MATCH_ENTRY') { c = kRed; icon = Icons.arrow_upward; }
+  else if (tx.type == 'MATCH_REFUND') { c = kGreen; icon = Icons.undo; }
   else if (tx.type == 'DEPOSIT') { c = kBlue; icon = Icons.add; }
   else if (tx.type == 'PRIZE') { c = Colors.amber; icon = Icons.emoji_events; }
   final isPending = tx.status == 'PENDING', isRejected = tx.status == 'REJECTED';
@@ -1911,10 +1999,21 @@ class StatementScreen extends StatefulWidget {
 class _StatementScreenState extends State<StatementScreen> {
   String filter = 'ALL';
   @override
+  void initState() {
+    super.initState();
+    appStore.addListener(_onStore);
+  }
+  void _onStore() { if (mounted) setState(() {}); }
+  @override
+  void dispose() {
+    appStore.removeListener(_onStore);
+    super.dispose();
+  }
+  @override
   Widget build(BuildContext context) {
     final list = appStore.transactions.where((tx) {
       if (filter == 'ALL') return true;
-      if (filter == 'MATCH') return tx.type == 'MATCH_ENTRY';
+      if (filter == 'MATCH') return tx.type == 'MATCH_ENTRY' || tx.type == 'MATCH_REFUND';
       if (filter == 'PRIZE') return tx.type == 'PRIZE';
       return tx.type == filter;
     }).toList();
@@ -2121,7 +2220,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             icon: Icons.help_outline,
             title: 'SUPPORT',
             subtitle: '24/7 LIVE HELP',
-            onTap: () => _showSupportDialog(context),
+            onTap: () => showSupportDialog(context),
           ),
           const SizedBox(height: 28),
           GestureDetector(
@@ -2314,25 +2413,30 @@ class GameStatsScreen extends StatelessWidget {
   const GameStatsScreen({super.key});
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: kBgColor,
-      appBar: AppBar(backgroundColor: kCardColor, title: const Text('GAME STATISTICS', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 16)), iconTheme: const IconThemeData(color: kPurpleLight)),
-      body: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          children: [
-            _statTile('Total Matches Played', '${appStore.playedCount}', Colors.white),
-            const SizedBox(height: 12),
-            _statTile('Total Kills', '${appStore.userKills}', kPurpleLight),
-            const SizedBox(height: 12),
-            _statTile('Total Winnings', '₹${appStore.winnings.toStringAsFixed(0)}', kGreen),
-            const SizedBox(height: 12),
-            _statTile('Total Deposit', '₹${appStore.deposit.toStringAsFixed(0)}', kBlue),
-            const SizedBox(height: 12),
-            _statTile('Total Balance', '₹${appStore.totalBalance.toStringAsFixed(0)}', Colors.amber),
-          ],
-        ),
-      ),
+    return AnimatedBuilder(
+      animation: appStore,
+      builder: (context, _) {
+        return Scaffold(
+          backgroundColor: kBgColor,
+          appBar: AppBar(backgroundColor: kCardColor, title: const Text('GAME STATISTICS', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 16)), iconTheme: const IconThemeData(color: kPurpleLight)),
+          body: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              children: [
+                _statTile('Total Matches Played', '${appStore.playedCount}', Colors.white),
+                const SizedBox(height: 12),
+                _statTile('Total Kills', '${appStore.userKills}', kPurpleLight),
+                const SizedBox(height: 12),
+                _statTile('Total Winnings', '₹${appStore.winnings.toStringAsFixed(0)}', kGreen),
+                const SizedBox(height: 12),
+                _statTile('Total Deposit', '₹${appStore.deposit.toStringAsFixed(0)}', kBlue),
+                const SizedBox(height: 12),
+                _statTile('Total Balance', '₹${appStore.totalBalance.toStringAsFixed(0)}', Colors.amber),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -2351,73 +2455,79 @@ class GameStatsScreen extends StatelessWidget {
   }
 }
 
+
 class MyMatchesScreen extends StatelessWidget {
   const MyMatchesScreen({super.key});
   @override
   Widget build(BuildContext context) {
-    final list = appStore.myMatches;
-    return Scaffold(
-      backgroundColor: kBgColor,
-      appBar: AppBar(backgroundColor: kCardColor, title: Text('MY MATCHES (${list.length})', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 16)), iconTheme: const IconThemeData(color: kPurpleLight)),
-      body: list.isEmpty
-          ? const Center(child: Text('Aapne abhi tak koi match join nahi kiya.', style: TextStyle(color: Colors.white54)))
-          : ListView.builder(
-              padding: const EdgeInsets.all(16),
-              itemCount: list.length,
-              itemBuilder: (_, i) {
-                final m = list[i];
-                return Container(
-                  margin: const EdgeInsets.only(bottom: 12),
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(color: kCardColor, borderRadius: BorderRadius.circular(16), border: Border.all(color: kBorderColor)),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    return AnimatedBuilder(
+      animation: appStore,
+      builder: (context, _) {
+        final list = appStore.myMatches;
+        return Scaffold(
+          backgroundColor: kBgColor,
+          appBar: AppBar(backgroundColor: kCardColor, title: Text('MY MATCHES (${list.length})', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 16)), iconTheme: const IconThemeData(color: kPurpleLight)),
+          body: list.isEmpty
+              ? const Center(child: Text('Aapne abhi tak koi match join nahi kiya.', style: TextStyle(color: Colors.white54)))
+              : ListView.builder(
+                  padding: const EdgeInsets.all(16),
+                  itemCount: list.length,
+                  itemBuilder: (_, i) {
+                    final m = list[i];
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 12),
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(color: kCardColor, borderRadius: BorderRadius.circular(16), border: Border.all(color: kBorderColor)),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('${m.id} • ${m.game}', style: const TextStyle(color: kPurpleLight, fontWeight: FontWeight.w900, fontSize: 13)),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                            decoration: BoxDecoration(color: m.status == 'UPCOMING' ? kPurple : (m.status == 'ONGOING' ? Colors.orange : kGreen), borderRadius: BorderRadius.circular(6)),
-                            child: Text(m.status, style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      Text(m.title, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13)),
-                      const SizedBox(height: 4),
-                      Text('Time: ${m.time} | Entry: ₹${m.entryFee.toStringAsFixed(0)}', style: const TextStyle(color: Colors.white70, fontSize: 11)),
-                      const SizedBox(height: 10),
-                      if (m.roomId.isNotEmpty)
-                        Container(
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(color: kBgColor, borderRadius: BorderRadius.circular(10), border: Border.all(color: kGreen.withOpacity(0.6))),
-                          child: Row(
+                          Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              Text('Room ID: ${m.roomId}  |  Pass: ${m.roomPass}', style: const TextStyle(color: kGreen, fontSize: 12, fontWeight: FontWeight.bold)),
-                              GestureDetector(
-                                onTap: () {
-                                  Clipboard.setData(ClipboardData(text: 'Room ID: ${m.roomId} Pass: ${m.roomPass}'));
-                                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Room Details Copied!')));
-                                },
-                                child: const Icon(Icons.copy, color: kGreen, size: 16),
+                              Text('${m.id} • ${m.game}', style: const TextStyle(color: kPurpleLight, fontWeight: FontWeight.w900, fontSize: 13)),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                decoration: BoxDecoration(color: m.status == 'UPCOMING' ? kPurple : (m.status == 'ONGOING' ? Colors.orange : kGreen), borderRadius: BorderRadius.circular(6)),
+                                child: Text(m.status, style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
                               ),
                             ],
                           ),
-                        )
-                      else
-                        Container(
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(color: kBgColor, borderRadius: BorderRadius.circular(10), border: Border.all(color: kBorderColor)),
-                          child: const Text('Room ID & Password match se pehle yahan mil jayega.', style: TextStyle(color: Colors.white54, fontSize: 11)),
-                        ),
-                    ],
-                  ),
-                );
-              },
-            ),
+                          const SizedBox(height: 6),
+                          Text(m.title, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13)),
+                          const SizedBox(height: 4),
+                          Text('Time: ${m.time} | Entry: ₹${m.entryFee.toStringAsFixed(0)}', style: const TextStyle(color: Colors.white70, fontSize: 11)),
+                          const SizedBox(height: 10),
+                          if (m.roomId.isNotEmpty)
+                            Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(color: kBgColor, borderRadius: BorderRadius.circular(10), border: Border.all(color: kGreen.withOpacity(0.6))),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Expanded(child: Text('Room ID: ${m.roomId}  |  Pass: ${m.roomPass}', style: const TextStyle(color: kGreen, fontSize: 12, fontWeight: FontWeight.bold))),
+                                  GestureDetector(
+                                    onTap: () {
+                                      Clipboard.setData(ClipboardData(text: 'Room ID: ${m.roomId} Pass: ${m.roomPass}'));
+                                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Room Details Copied!')));
+                                    },
+                                    child: const Icon(Icons.copy, color: kGreen, size: 16),
+                                  ),
+                                ],
+                              ),
+                            )
+                          else
+                            Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(color: kBgColor, borderRadius: BorderRadius.circular(10), border: Border.all(color: kBorderColor)),
+                              child: const Text('Room ID & Password match se pehle yahan mil jayega.', style: TextStyle(color: Colors.white54, fontSize: 11)),
+                            ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+        );
+      },
     );
   }
 }
@@ -2469,10 +2579,14 @@ class _AdminPanelScreenState extends State<AdminPanelScreen>
   void initState() {
     super.initState();
     _tabController = TabController(length: 5, vsync: this);
+    appStore.addListener(_onStore);
   }
+
+  void _onStore() { if (mounted) setState(() {}); }
 
   @override
   void dispose() {
+    appStore.removeListener(_onStore);
     _tabController.dispose();
     super.dispose();
   }
