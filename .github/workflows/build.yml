@@ -30,46 +30,52 @@ jobs:
       - name: Generate Android Files
         run: flutter create --platforms=android --org com.rankrush --project-name rank_rush .
 
-      - name: Set App Name, compileSdk 35, minSdk 23, UPI Queries and Disable Lint
+      - name: Configure Android Manifest, SDK and Disable Release Lint
         run: |
-          sed -i 's/android:label="rank_rush"/android:label="Rank Rush"/g' android/app/src/main/AndroidManifest.xml
-          sed -i 's/compileSdkVersion 34/compileSdkVersion 35/g' android/app/build.gradle || true
-          sed -i 's/minSdkVersion flutter.minSdkVersion/minSdkVersion 23/g' android/app/build.gradle || true
-          sed -i 's/minSdkVersion 21/minSdkVersion 23/g' android/app/build.gradle || true
           python3 -c "
           from pathlib import Path
-          p = Path('android/app/src/main/AndroidManifest.xml')
-          s = p.read_text()
-          if '<queries>' not in s:
-              s = s.replace('</manifest>', '''    <queries>
+          import re
+
+          # 1. AndroidManifest: App Name + UPI Queries + Dark Splash
+          m = Path('android/app/src/main/AndroidManifest.xml')
+          if m.exists():
+              s = m.read_text()
+              s = s.replace('android:label=\"rank_rush\"', 'android:label=\"Rank Rush\"')
+              if '<queries>' not in s:
+                  s = s.replace('</manifest>', '''    <queries>
                       <intent>
                           <action android:name=\"android.intent.action.VIEW\" />
                           <data android:scheme=\"upi\" />
                       </intent>
                   </queries>
               </manifest>''')
-              p.write_text(s)
-          "
-          sed -i 's/@android:color\/white/#070709/g' android/app/src/main/res/drawable/launch_background.xml || true
-          sed -i 's/@android:color\/white/#070709/g' android/app/src/main/res/drawable-v21/launch_background.xml || true
+              m.write_text(s)
 
-          # Disable release lint (fixes AGP lintVitalAnalyzeRelease bug with image_picker_android)
-          python3 -c "
-          from pathlib import Path
-          import re
-          p = Path('android/app/build.gradle')
-          s = p.read_text()
-          if 'checkReleaseBuilds' not in s:
-              lint_block = '''
-              lint {
-                  checkReleaseBuilds false
-                  abortOnError false
-              }
-              '''
-              # Insert inside android { ... } block right after opening brace
-              s = re.sub(r'(android\s*\{)', r'\1' + lint_block, s, count=1)
-              p.write_text(s)
-          print('Lint disabled in android/app/build.gradle')
+          for f in ['android/app/src/main/res/drawable/launch_background.xml', 'android/app/src/main/res/drawable-v21/launch_background.xml']:
+              fp = Path(f)
+              if fp.exists():
+                  fp.write_text(fp.read_text().replace('@android:color/white', '#070709'))
+
+          # 2. Build Gradle (.kts or .gradle): SDK + Disable Lint
+          for gradle_file in ['android/app/build.gradle.kts', 'android/app/build.gradle']:
+              gp = Path(gradle_file)
+              if gp.exists():
+                  gs = gp.read_text()
+                  gs = gs.replace('compileSdkVersion 34', 'compileSdkVersion 35')
+                  gs = gs.replace('compileSdk = flutter.compileSdkVersion', 'compileSdk = 35')
+                  gs = gs.replace('minSdkVersion flutter.minSdkVersion', 'minSdkVersion 23')
+                  gs = gs.replace('minSdkVersion 21', 'minSdkVersion 23')
+                  gs = gs.replace('minSdk = flutter.minSdkVersion', 'minSdk = 23')
+                  if 'checkReleaseBuilds' not in gs:
+                      lint_block = '''
+                      lint {
+                          checkReleaseBuilds = false
+                          abortOnError = false
+                      }
+                      '''
+                      gs = re.sub(r'(android\s*\{)', r'\1' + lint_block, gs, count=1)
+                  gp.write_text(gs)
+                  print('Configured', gradle_file)
           "
 
       - name: Copy google-services.json
