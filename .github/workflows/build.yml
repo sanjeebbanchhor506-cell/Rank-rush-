@@ -36,7 +36,6 @@ jobs:
           from pathlib import Path
           import re
 
-          # 1. AndroidManifest: App Name + UPI Queries + Dark Splash
           m = Path('android/app/src/main/AndroidManifest.xml')
           if m.exists():
               s = m.read_text()
@@ -56,7 +55,6 @@ jobs:
               if fp.exists():
                   fp.write_text(fp.read_text().replace('@android:color/white', '#070709'))
 
-          # 2. Build Gradle (.kts or .gradle): SDK + Disable Lint
           for gradle_file in ['android/app/build.gradle.kts', 'android/app/build.gradle']:
               gp = Path(gradle_file)
               if gp.exists():

@@ -4,8 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
-import 'package:image_picker/image_picker.dart';
-import 'package:http/http.dart' as http;
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -1287,6 +1285,21 @@ class HomeScreen extends StatelessWidget {
   }
 }
 
+String getDirectImageUrl(String rawUrl) {
+  String url = rawUrl.trim();
+  if (url.isEmpty) return '';
+  if (url.contains('drive.google.com') || url.contains('docs.google.com')) {
+    final match1 = RegExp(r'/file/d/([a-zA-Z0-9_-]+)').firstMatch(url);
+    final match2 = RegExp(r'[?&]id=([a-zA-Z0-9_-]+)').firstMatch(url);
+    final match3 = RegExp(r'/d/([a-zA-Z0-9_-]+)').firstMatch(url);
+    final id = match1?.group(1) ?? match2?.group(1) ?? match3?.group(1);
+    if (id != null && id.isNotEmpty) {
+      return 'https://drive.google.com/thumbnail?id=$id&sz=w1200';
+    }
+  }
+  return url;
+}
+
 Widget _buildMatchBanner(MatchItem m, {double height = 150}) {
   return Container(
     height: height, width: double.infinity,
@@ -1296,7 +1309,14 @@ Widget _buildMatchBanner(MatchItem m, {double height = 150}) {
     child: Stack(
       fit: StackFit.expand,
       children: [
-        if (m.imageUrl.trim().isNotEmpty) Image.network(m.imageUrl.trim(), fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox()),
+        if (m.imageUrl.trim().isNotEmpty)
+          Image.network(
+            getDirectImageUrl(m.imageUrl),
+            fit: BoxFit.cover,
+            errorBuilder: (_, __, ___) => const Center(
+              child: Icon(Icons.broken_image, color: Colors.white24, size: 40),
+            ),
+          ),
         Container(decoration: BoxDecoration(gradient: LinearGradient(colors: [Colors.black.withOpacity(0.65), Colors.black.withOpacity(0.15), Colors.black.withOpacity(0.65)], begin: Alignment.topCenter, end: Alignment.bottomCenter))),
         Positioned(top: 10, left: 14, child: Text(m.game, style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w900, fontStyle: FontStyle.italic, letterSpacing: 1, shadows: [Shadow(color: Colors.black, blurRadius: 6)]))),
         Positioned(top: 10, right: 14, child: Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3), decoration: BoxDecoration(color: Colors.black.withOpacity(0.7), borderRadius: BorderRadius.circular(6)), child: Text(m.status, style: const TextStyle(color: kGreen, fontSize: 10, fontWeight: FontWeight.bold)))),
@@ -2702,53 +2722,6 @@ class _AdminPanelScreenState extends State<AdminPanelScreen>
   String wdFilter = 'PENDING';
   String userSearch = '';
 
-  bool _uploadingImage = false;
-
-  Future<void> _pickAndUploadImage(TextEditingController ctrl, StateSetter setS) async {
-    try {
-      final picker = ImagePicker();
-      final picked = await picker.pickImage(source: ImageSource.gallery, imageQuality: 70);
-      if (picked == null) return;
-
-      setS(() => _uploadingImage = true);
-
-      final bytes = await picked.readAsBytes();
-      final uri = Uri.parse('https://catbox.moe/user/api.php');
-      final request = http.MultipartRequest('POST', uri);
-      request.fields['reqtype'] = 'fileupload';
-      request.files.add(
-        http.MultipartFile.fromBytes('fileToUpload', bytes, filename: 'banner.jpg'),
-      );
-
-      final streamed = await request.send();
-      final response = await http.Response.fromStream(streamed);
-
-      if (response.statusCode == 200 && response.body.trim().startsWith('http')) {
-        ctrl.text = response.body.trim();
-        setS(() => _uploadingImage = false);
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Photo Uploaded Successfully!'), backgroundColor: kGreen),
-          );
-        }
-      } else {
-        setS(() => _uploadingImage = false);
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Upload Failed: ${response.statusCode}'), backgroundColor: kRed),
-          );
-        }
-      }
-    } catch (e) {
-      setS(() => _uploadingImage = false);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Upload Failed: $e'), backgroundColor: kRed),
-        );
-      }
-    }
-  }
-
   String selectedGame = 'FREE FIRE';
   String selectedMode = 'BR SOLO';
 
@@ -2898,32 +2871,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen>
               children: [
                 TextField(controller: eTitle, style: const TextStyle(color: Colors.white), decoration: const InputDecoration(labelText: 'Match Title', labelStyle: TextStyle(color: Colors.white70))),
                 const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: eImage,
-                        style: const TextStyle(color: Colors.white),
-                        decoration: const InputDecoration(
-                          labelText: 'Photo / Banner URL',
-                          labelStyle: TextStyle(color: Colors.white70),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    ElevatedButton.icon(
-                      onPressed: _uploadingImage ? null : () async {
-                        await _pickAndUploadImage(eImage, setS);
-                      },
-                      icon: const Icon(Icons.photo_library, size: 16),
-                      label: const Text('PICK', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900)),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: kPurple,
-                        foregroundColor: Colors.white,
-                      ),
-                    ),
-                  ],
-                ),
+                TextField(controller: eImage, style: const TextStyle(color: Colors.white), decoration: const InputDecoration(labelText: 'Photo / Banner URL (Google Drive Link ya Direct)', labelStyle: TextStyle(color: Colors.white70))),
                 const SizedBox(height: 8),
                 DropdownButtonFormField<String>(
                   value: eGame,
@@ -3235,29 +3183,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen>
                 const SizedBox(height: 12),
                 _adminField(titleCtrl, 'Match Title'),
                 const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(child: _adminField(imageCtrl, 'Photo / Banner URL')),
-                    const SizedBox(width: 8),
-                    SizedBox(
-                      height: 48,
-                      child: ElevatedButton.icon(
-                        onPressed: _uploadingImage ? null : () async {
-                          await _pickAndUploadImage(imageCtrl, setState);
-                        },
-                        icon: _uploadingImage
-                            ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                            : const Icon(Icons.photo_library, size: 18),
-                        label: Text(_uploadingImage ? '...' : 'GALLERY', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w900)),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: kPurple,
-                          foregroundColor: Colors.white,
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+                _adminField(imageCtrl, 'Photo / Banner URL (Google Drive Link ya Direct Image Link)'),
                 const SizedBox(height: 8),
                 Row(
                   children: [
