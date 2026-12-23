@@ -43,6 +43,7 @@ const Color kBronze = Color(0xFFCD7F32);
 
 // ==================== MODELS ====================
 class MatchItem {
+  Map<String, dynamic> declaredResults;
   String docId, id, title, game, mode, time, roomId, roomPass, status, imageUrl, rules;
   double prize, perKill, entryFee;
   int totalSlots, joinedSlots;
@@ -68,8 +69,9 @@ class MatchItem {
     this.rules = '1. No hacking / cheating\n2. No teaming in Solo\n3. Emulator not allowed\n4. Room ID match se 10 min pehle milega\n5. Screen record zaroor rakhein',
     List<String>? joinedPlayers,
     List<String>? joinedUids,
-  })  : joinedPlayers = joinedPlayers ?? [],
-        joinedUids = joinedUids ?? [];
+  }
+    Map<String, dynamic>? declaredResults,)  : joinedPlayers = joinedPlayers ?? [],
+        joinedUids = joinedUids ?? [], declaredResults = declaredResults ?? {};
 
   Map<String, dynamic> toMap() => {
         'id': id, 'title': title, 'game': game, 'mode': mode, 'time': time,
@@ -77,7 +79,7 @@ class MatchItem {
         'totalSlots': totalSlots, 'joinedSlots': joinedSlots,
         'roomId': roomId, 'roomPass': roomPass, 'status': status,
         'imageUrl': imageUrl, 'rules': rules,
-        'joinedPlayers': joinedPlayers, 'joinedUids': joinedUids,
+        'joinedPlayers': joinedPlayers, 'joinedUids': joinedUids, 'declaredResults': declaredResults,
       };
 
   factory MatchItem.fromDoc(DocumentSnapshot doc) {
@@ -100,7 +102,7 @@ class MatchItem {
       imageUrl: j['imageUrl'] ?? '',
       rules: j['rules'] ?? '',
       joinedPlayers: List<String>.from(j['joinedPlayers'] ?? []),
-      joinedUids: List<String>.from(j['joinedUids'] ?? []),
+      joinedUids: List<String>.from(j['joinedUids'] ?? []), declaredResults: Map<String, dynamic>.from(j['declaredResults'] ?? {}),
     );
   }
 }
@@ -599,25 +601,41 @@ class RankRushStore extends ChangeNotifier {
   }
 
   Future<void> declareMatchResult({
-    required String matchId,
+    required MatchItem match,
+    required String playerKey,
     required String playerName,
     required String playerFfUid,
     required int kills,
     required double prizeMoney,
     required bool isWeekly,
   }) async {
+    final oldRes = match.declaredResults[playerKey];
+    final int prevKills = oldRes != null ? ((oldRes['kills'] ?? 0) as num).toInt() : 0;
+    final double prevPrize = oldRes != null ? ((oldRes['prize'] ?? 0) as num).toDouble() : 0.0;
+
+    final int deltaKills = kills - prevKills;
+    final double deltaPrize = prizeMoney - prevPrize;
+
     final list = List<Map<String, dynamic>>.from(isWeekly ? weeklyLeaderboard : monthlyLeaderboard);
     bool found = false;
     for (final p in list) {
       if (p['name'].toString().toUpperCase() == playerName.toUpperCase()) {
-        p['kills'] = (p['kills'] as int) + kills;
-        p['matches'] = (p['matches'] as int) + 1;
-        p['won'] = '₹${((int.tryParse(p['won'].toString().replaceAll(RegExp(r'[^0-9]'), '')) ?? 0) + prizeMoney).toStringAsFixed(0)}';
+        int curKills = (p['kills'] as int);
+        int newKills = curKills + deltaKills;
+        if (newKills < 0) newKills = 0;
+        p['kills'] = newKills;
+        if (oldRes == null) {
+          p['matches'] = (p['matches'] as int) + 1;
+        }
+        int curWon = int.tryParse(p['won'].toString().replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
+        int newWon = curWon + deltaPrize.round();
+        if (newWon < 0) newWon = 0;
+        p['won'] = '₹$newWon';
         found = true;
         break;
       }
     }
-    if (!found) {
+    if (!found && (kills > 0 || prizeMoney > 0)) {
       list.add({
         'rank': list.length + 1,
         'name': playerName.toUpperCase(),
@@ -651,25 +669,41 @@ class RankRushStore extends ChangeNotifier {
       }
     }
 
-    if (targetUser != null) {
+    if (targetUser != null && (deltaKills != 0 || deltaPrize != 0)) {
       final targetDocId = targetUser['docId'];
-      await _db.collection('users').doc(targetDocId).update({
-        'userKills': FieldValue.increment(kills),
-        if (prizeMoney > 0) 'winnings': FieldValue.increment(prizeMoney),
-      });
-      if (prizeMoney > 0) {
+      final Map<String, dynamic> upd = {};
+      if (deltaKills != 0) upd['userKills'] = FieldValue.increment(deltaKills);
+      if (deltaPrize != 0) upd['winnings'] = FieldValue.increment(deltaPrize);
+      await _db.collection('users').doc(targetDocId).update(upd);
+
+      if (deltaPrize != 0) {
         await _db.collection('transactions').add(WalletTransaction(
           authUid: targetDocId,
           userIgn: playerName,
           type: 'PRIZE',
-          amount: prizeMoney,
+          amount: deltaPrize.abs(),
           status: 'SUCCESS',
           date: _nowStr(),
-          remark: 'Match $matchId Prize ($kills Kills)',
+          remark: deltaPrize > 0
+              ? 'Match ${match.id} Prize ($kills Kills × ₹${match.perKill.toStringAsFixed(0)})'
+              : 'Match ${match.id} Prize Adjusted (-₹${deltaPrize.abs().toStringAsFixed(0)})',
           timestamp: DateTime.now().millisecondsSinceEpoch,
         ).toMap());
       }
     }
+
+    final newMap = Map<String, dynamic>.from(match.declaredResults);
+    newMap[playerKey] = {
+      'kills': kills,
+      'prize': prizeMoney,
+      'ign': playerName,
+      'ffUid': playerFfUid,
+      'perKill': match.perKill,
+      'updatedAt': _nowStr(),
+    };
+    await _db.collection('matches').doc(match.docId).update({'declaredResults': newMap});
+    match.declaredResults[playerKey] = newMap[playerKey];
+    notifyListeners();
   }
 }
 
