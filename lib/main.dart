@@ -83,11 +83,9 @@ class MatchItem {
     List<String>? joinedPlayers,
     List<String>? joinedUids,
     Map<String, dynamic>? declaredResults,
-  }) {
-    this.joinedPlayers = joinedPlayers ?? [];
-    this.joinedUids = joinedUids ?? [];
-    this.declaredResults = declaredResults ?? {};
-  }
+  })  : joinedPlayers = joinedPlayers ?? [],
+        joinedUids = joinedUids ?? [],
+        declaredResults = declaredResults ?? {};
 
   Map<String, dynamic> toMap() => {
         'id': id,
