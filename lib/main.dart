@@ -43,12 +43,25 @@ const Color kBronze = Color(0xFFCD7F32);
 
 // ==================== MODELS ====================
 class MatchItem {
-  Map<String, dynamic> declaredResults;
-  String docId, id, title, game, mode, time, roomId, roomPass, status, imageUrl, rules;
-  double prize, perKill, entryFee;
-  int totalSlots, joinedSlots;
+  String docId;
+  String id;
+  String title;
+  String game;
+  String mode;
+  String time;
+  double prize;
+  double perKill;
+  double entryFee;
+  int totalSlots;
+  int joinedSlots;
+  String roomId;
+  String roomPass;
+  String status;
+  String imageUrl;
+  String rules;
   List<String> joinedPlayers;
   List<String> joinedUids;
+  Map<String, dynamic> declaredResults;
 
   MatchItem({
     this.docId = '',
@@ -69,17 +82,32 @@ class MatchItem {
     this.rules = '1. No hacking / cheating\n2. No teaming in Solo\n3. Emulator not allowed\n4. Room ID match se 10 min pehle milega\n5. Screen record zaroor rakhein',
     List<String>? joinedPlayers,
     List<String>? joinedUids,
+    Map<String, dynamic>? declaredResults,
+  }) {
+    this.joinedPlayers = joinedPlayers ?? [];
+    this.joinedUids = joinedUids ?? [];
+    this.declaredResults = declaredResults ?? {};
   }
-    Map<String, dynamic>? declaredResults,)  : joinedPlayers = joinedPlayers ?? [],
-        joinedUids = joinedUids ?? [], declaredResults = declaredResults ?? {};
 
   Map<String, dynamic> toMap() => {
-        'id': id, 'title': title, 'game': game, 'mode': mode, 'time': time,
-        'prize': prize, 'perKill': perKill, 'entryFee': entryFee,
-        'totalSlots': totalSlots, 'joinedSlots': joinedSlots,
-        'roomId': roomId, 'roomPass': roomPass, 'status': status,
-        'imageUrl': imageUrl, 'rules': rules,
-        'joinedPlayers': joinedPlayers, 'joinedUids': joinedUids, 'declaredResults': declaredResults,
+        'id': id,
+        'title': title,
+        'game': game,
+        'mode': mode,
+        'time': time,
+        'prize': prize,
+        'perKill': perKill,
+        'entryFee': entryFee,
+        'totalSlots': totalSlots,
+        'joinedSlots': joinedSlots,
+        'roomId': roomId,
+        'roomPass': roomPass,
+        'status': status,
+        'imageUrl': imageUrl,
+        'rules': rules,
+        'joinedPlayers': joinedPlayers,
+        'joinedUids': joinedUids,
+        'declaredResults': declaredResults,
       };
 
   factory MatchItem.fromDoc(DocumentSnapshot doc) {
@@ -102,7 +130,8 @@ class MatchItem {
       imageUrl: j['imageUrl'] ?? '',
       rules: j['rules'] ?? '',
       joinedPlayers: List<String>.from(j['joinedPlayers'] ?? []),
-      joinedUids: List<String>.from(j['joinedUids'] ?? []), declaredResults: Map<String, dynamic>.from(j['declaredResults'] ?? {}),
+      joinedUids: List<String>.from(j['joinedUids'] ?? []),
+      declaredResults: Map<String, dynamic>.from(j['declaredResults'] ?? {}),
     );
   }
 }
