@@ -503,6 +503,12 @@ class RankRushStore extends ChangeNotifier {
     await _db.collection('matches').doc(match.docId).update({'title': title, 'game': game, 'mode': mode, 'time': time, 'prize': prize, 'perKill': perKill, 'entryFee': entryFee, 'imageUrl': imageUrl, 'totalSlots': totalSlots});
   }
 
+  Future<void> updateMatchPerKill(MatchItem match, double newPerKill) async {
+    match.perKill = newPerKill;
+    await _db.collection('matches').doc(match.docId).update({'perKill': newPerKill});
+    notifyListeners();
+  }
+
   Future<void> updateRoomDetails(MatchItem match, String roomId, String roomPass) async {
     await _db.collection('matches').doc(match.docId).update({'roomId': roomId, 'roomPass': roomPass});
   }
@@ -2978,93 +2984,197 @@ class _AdminPanelScreenState extends State<AdminPanelScreen>
     }
 
     String selectedPlayer = m.joinedPlayers.first;
+    final perKillCtrl = TextEditingController(text: m.perKill.toStringAsFixed(0));
     final killsCtrl = TextEditingController();
-    final prizeCtrl = TextEditingController(text: m.prize.toStringAsFixed(0));
+    final prizeCtrl = TextEditingController(text: '0');
     bool weekly = true;
-    bool autoCalcPrize = true;
+
+    void recalc() {
+      final double pk = double.tryParse(perKillCtrl.text.trim()) ?? m.perKill;
+      final int k = int.tryParse(killsCtrl.text.trim()) ?? 0;
+      final double total = k * pk;
+      prizeCtrl.text = total.toStringAsFixed(0);
+    }
+
+    void loadSelected(String p) {
+      final old = m.declaredResults[p];
+      if (old != null) {
+        final k = ((old['kills'] ?? 0) as num).toInt();
+        final pk = ((old['perKill'] ?? m.perKill) as num).toDouble();
+        killsCtrl.text = k > 0 ? k.toString() : '';
+        perKillCtrl.text = pk.toStringAsFixed(0);
+      } else {
+        killsCtrl.clear();
+        perKillCtrl.text = m.perKill.toStringAsFixed(0);
+      }
+      recalc();
+    }
+
+    loadSelected(selectedPlayer);
 
     showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setS) => AlertDialog(
-          backgroundColor: kCardColor,
-          title: Text('Declare Result (${m.id})', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15)),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Align(alignment: Alignment.centerLeft, child: Text('Select Joined Player:', style: TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.bold))),
-                const SizedBox(height: 6),
-                DropdownButtonFormField<String>(
-                  value: selectedPlayer,
-                  isExpanded: true,
-                  dropdownColor: kCardColor,
-                  style: const TextStyle(color: Colors.white, fontSize: 13),
-                  decoration: const InputDecoration(
-                    enabledBorder: OutlineInputBorder(borderSide: BorderSide(color: kBorderColor)),
-                    focusedBorder: OutlineInputBorder(borderSide: BorderSide(color: kPurpleLight)),
+        builder: (ctx, setS) {
+          final bool alreadyDone = m.declaredResults.containsKey(selectedPlayer);
+          return AlertDialog(
+            backgroundColor: kCardColor,
+            title: Text('Declare Result (${m.id})', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15)),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Select Joined Player:', style: TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 6),
+                  DropdownButtonFormField<String>(
+                    value: selectedPlayer,
+                    isExpanded: true,
+                    dropdownColor: kCardColor,
+                    style: const TextStyle(color: Colors.white, fontSize: 12),
+                    decoration: const InputDecoration(
+                      enabledBorder: OutlineInputBorder(borderSide: BorderSide(color: kBorderColor)),
+                      focusedBorder: OutlineInputBorder(borderSide: BorderSide(color: kPurpleLight)),
+                    ),
+                    items: m.joinedPlayers.map((p) {
+                      final done = m.declaredResults.containsKey(p);
+                      return DropdownMenuItem<String>(
+                        value: p,
+                        child: Text(done ? '$p  ✓ Done' : p, overflow: TextOverflow.ellipsis),
+                      );
+                    }).toList(),
+                    onChanged: (v) {
+                      if (v == null) return;
+                      setS(() {
+                        selectedPlayer = v;
+                        loadSelected(v);
+                      });
+                    },
                   ),
-                  items: m.joinedPlayers.map((p) => DropdownMenuItem<String>(value: p, child: Text(p, overflow: TextOverflow.ellipsis))).toList(),
-                  onChanged: (v) => setS(() => selectedPlayer = v!),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: killsCtrl,
-                  keyboardType: TextInputType.number,
-                  style: const TextStyle(color: Colors.white),
-                  onChanged: (v) {
-                    if (autoCalcPrize) {
-                      int k = int.tryParse(v) ?? 0;
-                      double p = k > 0 ? (k * m.perKill) : m.prize;
-                      prizeCtrl.text = p.toStringAsFixed(0);
-                    }
-                  },
-                  decoration: const InputDecoration(labelText: 'Kills (Prize auto-calc: Kills × Per Kill)', labelStyle: TextStyle(color: Colors.white70)),
-                ),
-                const SizedBox(height: 10),
-                TextField(controller: prizeCtrl, keyboardType: TextInputType.number, style: const TextStyle(color: Colors.white), decoration: const InputDecoration(labelText: 'Prize Amount ₹', labelStyle: TextStyle(color: Colors.white70))),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    const Text('Weekly Leaderboard? ', style: TextStyle(color: Colors.white70, fontSize: 12)),
-                    Switch(value: weekly, activeColor: kPurpleLight, onChanged: (v) => setS(() => weekly = v)),
+                  if (alreadyDone) ...[
+                    const SizedBox(height: 8),
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(color: Colors.orange.withOpacity(0.15), borderRadius: BorderRadius.circular(8), border: Border.all(color: Colors.orange)),
+                      child: const Text(
+                        '⚠️ Ye player pehle se declare hai. Update karne par sirf difference adjust hoga.',
+                        style: TextStyle(color: Colors.orange, fontSize: 10.5),
+                      ),
+                    ),
                   ],
-                ),
-              ],
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: perKillCtrl,
+                          keyboardType: TextInputType.number,
+                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                          onChanged: (_) {
+                            recalc();
+                            setS(() {});
+                          },
+                          decoration: const InputDecoration(
+                            labelText: 'Per Kill ₹',
+                            labelStyle: TextStyle(color: Colors.white70),
+                            enabledBorder: OutlineInputBorder(borderSide: BorderSide(color: kBorderColor)),
+                            focusedBorder: OutlineInputBorder(borderSide: BorderSide(color: kPurpleLight)),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          controller: killsCtrl,
+                          keyboardType: TextInputType.number,
+                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                          onChanged: (_) {
+                            recalc();
+                            setS(() {});
+                          },
+                          decoration: const InputDecoration(
+                            labelText: 'Kills',
+                            labelStyle: TextStyle(color: Colors.white70),
+                            enabledBorder: OutlineInputBorder(borderSide: BorderSide(color: kBorderColor)),
+                            focusedBorder: OutlineInputBorder(borderSide: BorderSide(color: kPurpleLight)),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: prizeCtrl,
+                    readOnly: true,
+                    style: const TextStyle(color: kGreen, fontWeight: FontWeight.w900, fontSize: 18),
+                    decoration: const InputDecoration(
+                      labelText: 'Total Kill Prize (Auto Calculated)',
+                      labelStyle: TextStyle(color: Colors.white70),
+                      filled: true,
+                      fillColor: kBgColor,
+                      enabledBorder: OutlineInputBorder(borderSide: BorderSide(color: kBorderColor)),
+                      focusedBorder: OutlineInputBorder(borderSide: BorderSide(color: kGreen)),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      const Text('Weekly Leaderboard? ', style: TextStyle(color: Colors.white70, fontSize: 12)),
+                      Switch(
+                        value: weekly,
+                        activeColor: kPurpleLight,
+                        onChanged: (v) => setS(() => weekly = v),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('CANCEL', style: TextStyle(color: Colors.white54))),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: kGreen),
-              onPressed: () async {
-                int k = int.tryParse(killsCtrl.text) ?? 0;
-                double p = double.tryParse(prizeCtrl.text) ?? 0;
-                String ign = selectedPlayer;
-                String ffUid = '';
-                final idx = selectedPlayer.lastIndexOf(' (');
-                if (idx > 0 && selectedPlayer.endsWith(')')) {
-                  ign = selectedPlayer.substring(0, idx).trim();
-                  ffUid = selectedPlayer.substring(idx + 2, selectedPlayer.length - 1).trim();
-                }
-                await appStore.declareMatchResult(
-                  matchId: m.id,
-                  playerName: ign,
-                  playerFfUid: ffUid,
-                  kills: k,
-                  prizeMoney: p,
-                  isWeekly: weekly,
-                );
-                if (!ctx.mounted) return;
-                Navigator.pop(ctx);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text('Result Updated for $ign ($k Kills, ₹${p.toStringAsFixed(0)})!'), backgroundColor: kGreen),
-                );
-              },
-              child: const Text('UPDATE RESULT', style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
-            ),
-          ],
-        ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('CANCEL', style: TextStyle(color: Colors.white54))),
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(backgroundColor: kGreen),
+                onPressed: () async {
+                  final double pk = double.tryParse(perKillCtrl.text.trim()) ?? m.perKill;
+                  final int k = int.tryParse(killsCtrl.text.trim()) ?? 0;
+                  final double p = k * pk;
+
+                  if (pk != m.perKill) {
+                    await appStore.updateMatchPerKill(m, pk);
+                  }
+
+                  String ign = selectedPlayer;
+                  String ffUid = '';
+                  final idx = selectedPlayer.lastIndexOf(' (');
+                  if (idx > 0 && selectedPlayer.endsWith(')')) {
+                    ign = selectedPlayer.substring(0, idx).trim();
+                    ffUid = selectedPlayer.substring(idx + 2, selectedPlayer.length - 1).trim();
+                  }
+
+                  await appStore.declareMatchResult(
+                    match: m,
+                    playerKey: selectedPlayer,
+                    playerName: ign,
+                    playerFfUid: ffUid,
+                    kills: k,
+                    prizeMoney: p,
+                    isWeekly: weekly,
+                  );
+
+                  if (!ctx.mounted) return;
+                  Navigator.pop(ctx);
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text('Saved: $ign ($k Kills × ₹${pk.toStringAsFixed(0)} = ₹${p.toStringAsFixed(0)})'),
+                      backgroundColor: kGreen,
+                    ),
+                  );
+                },
+                child: Text(alreadyDone ? 'UPDATE RESULT' : 'SAVE RESULT', style: const TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
