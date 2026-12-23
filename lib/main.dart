@@ -280,6 +280,23 @@ class RankRushStore extends ChangeNotifier {
     }
   }
 
+  Future<String?> changePassword(String oldPass, String newPass) async {
+    if (newPass.trim().length < 6) return 'New password kam se kam 6 characters ka hona chahiye';
+    final user = _auth.currentUser;
+    if (user == null || user.email == null) return 'User not logged in';
+    try {
+      final cred = EmailAuthProvider.credential(email: user.email!, password: oldPass.trim());
+      await user.reauthenticateWithCredential(cred);
+      await user.updatePassword(newPass.trim());
+      return null;
+    } on FirebaseAuthException catch (e) {
+      if (e.code == 'wrong-password' || e.code == 'invalid-credential') return 'Purana password galat hai!';
+      return 'Password change failed: ${e.message}';
+    } catch (e) {
+      return 'Password change failed: $e';
+    }
+  }
+
   Future<void> logout() async {
     for (final sub in _subs) {
       sub.cancel();
@@ -585,19 +602,18 @@ class RankRushStore extends ChangeNotifier {
     for (final uid in m.joinedUids) {
       await _db.collection('users').doc(uid).update({
         'deposit': FieldValue.increment(m.entryFee),
+        'playedCount': FieldValue.increment(-1),
       });
       await _db.collection('transactions').add(WalletTransaction(
-        authUid: uid,
-        userIgn: 'PLAYER',
-        type: 'MATCH_REFUND',
-        amount: m.entryFee,
-        status: 'SUCCESS',
-        date: _nowStr(),
-        remark: 'Refund for Cancelled Match ${m.id}',
-        timestamp: DateTime.now().millisecondsSinceEpoch,
+        authUid: uid, userIgn: 'PLAYER', type: 'MATCH_REFUND', amount: m.entryFee, status: 'SUCCESS', date: _nowStr(),
+        remark: 'Refund for Cancelled Match ${m.id}', timestamp: DateTime.now().millisecondsSinceEpoch,
       ).toMap());
     }
-    await _db.collection('matches').doc(m.docId).delete();
+    await _db.collection('matches').doc(m.docId).update({'status': 'CANCELLED', 'roomId': '', 'roomPass': ''});
+    m.status = 'CANCELLED';
+    m.roomId = '';
+    m.roomPass = '';
+    notifyListeners();
   }
 
   Future<void> declareMatchResult({
@@ -612,7 +628,6 @@ class RankRushStore extends ChangeNotifier {
     final oldRes = match.declaredResults[playerKey];
     final int prevKills = oldRes != null ? ((oldRes['kills'] ?? 0) as num).toInt() : 0;
     final double prevPrize = oldRes != null ? ((oldRes['prize'] ?? 0) as num).toDouble() : 0.0;
-
     final int deltaKills = kills - prevKills;
     final double deltaPrize = prizeMoney - prevPrize;
 
@@ -624,9 +639,7 @@ class RankRushStore extends ChangeNotifier {
         int newKills = curKills + deltaKills;
         if (newKills < 0) newKills = 0;
         p['kills'] = newKills;
-        if (oldRes == null) {
-          p['matches'] = (p['matches'] as int) + 1;
-        }
+        if (oldRes == null) p['matches'] = (p['matches'] as int) + 1;
         int curWon = int.tryParse(p['won'].toString().replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
         int newWon = curWon + deltaPrize.round();
         if (newWon < 0) newWon = 0;
@@ -636,18 +649,10 @@ class RankRushStore extends ChangeNotifier {
       }
     }
     if (!found && (kills > 0 || prizeMoney > 0)) {
-      list.add({
-        'rank': list.length + 1,
-        'name': playerName.toUpperCase(),
-        'kills': kills,
-        'matches': 1,
-        'won': '₹${prizeMoney.toStringAsFixed(0)}',
-      });
+      list.add({'rank': list.length + 1, 'name': playerName.toUpperCase(), 'kills': kills, 'matches': 1, 'won': '₹${prizeMoney.toStringAsFixed(0)}'});
     }
     list.sort((a, b) => (b['kills'] as int).compareTo(a['kills'] as int));
-    for (int i = 0; i < list.length; i++) {
-      list[i]['rank'] = i + 1;
-    }
+    for (int i = 0; i < list.length; i++) { list[i]['rank'] = i + 1; }
 
     await _db.collection('settings').doc('global').set({
       if (isWeekly) 'weeklyLeaderboard': list else 'monthlyLeaderboard': list,
@@ -655,17 +660,11 @@ class RankRushStore extends ChangeNotifier {
 
     Map<String, dynamic>? targetUser;
     for (final u in allUsers) {
-      if (playerFfUid.trim().isNotEmpty && (u['ffUid'] ?? '').toString().trim() == playerFfUid.trim()) {
-        targetUser = u;
-        break;
-      }
+      if (playerFfUid.trim().isNotEmpty && (u['ffUid'] ?? '').toString().trim() == playerFfUid.trim()) { targetUser = u; break; }
     }
     if (targetUser == null) {
       for (final u in allUsers) {
-        if ((u['name'] ?? '').toString().toUpperCase() == playerName.toUpperCase()) {
-          targetUser = u;
-          break;
-        }
+        if ((u['name'] ?? '').toString().toUpperCase() == playerName.toUpperCase()) { targetUser = u; break; }
       }
     }
 
@@ -675,32 +674,17 @@ class RankRushStore extends ChangeNotifier {
       if (deltaKills != 0) upd['userKills'] = FieldValue.increment(deltaKills);
       if (deltaPrize != 0) upd['winnings'] = FieldValue.increment(deltaPrize);
       await _db.collection('users').doc(targetDocId).update(upd);
-
       if (deltaPrize != 0) {
         await _db.collection('transactions').add(WalletTransaction(
-          authUid: targetDocId,
-          userIgn: playerName,
-          type: 'PRIZE',
-          amount: deltaPrize.abs(),
-          status: 'SUCCESS',
-          date: _nowStr(),
-          remark: deltaPrize > 0
-              ? 'Match ${match.id} Prize ($kills Kills × ₹${match.perKill.toStringAsFixed(0)})'
-              : 'Match ${match.id} Prize Adjusted (-₹${deltaPrize.abs().toStringAsFixed(0)})',
+          authUid: targetDocId, userIgn: playerName, type: 'PRIZE', amount: deltaPrize.abs(), status: 'SUCCESS', date: _nowStr(),
+          remark: deltaPrize > 0 ? 'Match ${match.id} Prize ($kills Kills × ₹${match.perKill.toStringAsFixed(0)})' : 'Match ${match.id} Prize Adjusted (-₹${deltaPrize.abs().toStringAsFixed(0)})',
           timestamp: DateTime.now().millisecondsSinceEpoch,
         ).toMap());
       }
     }
 
     final newMap = Map<String, dynamic>.from(match.declaredResults);
-    newMap[playerKey] = {
-      'kills': kills,
-      'prize': prizeMoney,
-      'ign': playerName,
-      'ffUid': playerFfUid,
-      'perKill': match.perKill,
-      'updatedAt': _nowStr(),
-    };
+    newMap[playerKey] = {'kills': kills, 'prize': prizeMoney, 'ign': playerName, 'ffUid': playerFfUid, 'perKill': match.perKill, 'updatedAt': _nowStr()};
     await _db.collection('matches').doc(match.docId).update({'declaredResults': newMap});
     match.declaredResults[playerKey] = newMap[playerKey];
     notifyListeners();
@@ -1599,12 +1583,12 @@ class _GameScreenState extends State<GameScreen> {
                 ),
                 const SizedBox(height: 8),
                 Text(m.mode, style: const TextStyle(color: kPurpleLight, fontSize: 10, fontWeight: FontWeight.w700)),
-                if (m.roomId.isNotEmpty) ...[
+                if (m.roomId.isNotEmpty || m.status == 'ONGOING') ...[
                   const SizedBox(height: 8),
-                  if (isJoined)
+                  if (m.status == 'ONGOING' && m.roomId.isNotEmpty && (isJoined || appStore.isAdmin))
                     Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6), decoration: BoxDecoration(color: Colors.black45, borderRadius: BorderRadius.circular(8), border: Border.all(color: kGreen.withOpacity(0.5))), child: Text('Room ID: ${m.roomId}  |  Pass: ${m.roomPass}', style: const TextStyle(color: kGreen, fontSize: 11, fontWeight: FontWeight.bold)))
                   else
-                    Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6), decoration: BoxDecoration(color: Colors.black45, borderRadius: BorderRadius.circular(8), border: Border.all(color: kBorderColor)), child: const Text('🔒 Room ID Locked (Join to View)', style: TextStyle(color: Colors.white54, fontSize: 11, fontWeight: FontWeight.bold))),
+                    Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6), decoration: BoxDecoration(color: Colors.black45, borderRadius: BorderRadius.circular(8), border: Border.all(color: kBorderColor)), child: Text(isJoined ? '🔒 Room ID Locked (Match ONGOING hone par dikhega)' : '🔒 Join to View Room ID', style: const TextStyle(color: Colors.white54, fontSize: 11, fontWeight: FontWeight.bold))),
                 ],
                 const SizedBox(height: 12),
                 const Divider(color: kBorderColor, height: 1),
@@ -2430,6 +2414,39 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
+  void _showChangePasswordDialog(BuildContext context) {
+    final oldCtrl = TextEditingController();
+    final newCtrl = TextEditingController();
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: kCardColor,
+        title: const Text('CHANGE PASSWORD', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15)),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(controller: oldCtrl, obscureText: true, style: const TextStyle(color: Colors.white), decoration: const InputDecoration(labelText: 'Purana Password', labelStyle: TextStyle(color: Colors.white70))),
+            const SizedBox(height: 8),
+            TextField(controller: newCtrl, obscureText: true, style: const TextStyle(color: Colors.white), decoration: const InputDecoration(labelText: 'Naya Password (min 6 chars)', labelStyle: TextStyle(color: Colors.white70))),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('CANCEL', style: TextStyle(color: Colors.white54))),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: kPurple),
+            onPressed: () async {
+              final err = await appStore.changePassword(oldCtrl.text, newCtrl.text);
+              if (!ctx.mounted) return;
+              Navigator.pop(ctx);
+              ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err ?? 'Password Changed Successfully!'), backgroundColor: err == null ? kGreen : kRed));
+            },
+            child: const Text('SAVE', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _showEditProfileDialog(BuildContext context) {
     final nCtrl = TextEditingController(text: appStore.currentIgn == 'PLAYER' ? '' : appStore.currentIgn);
     final pCtrl = TextEditingController(text: appStore.currentPhone);
@@ -2687,7 +2704,7 @@ class MyMatchesScreen extends StatelessWidget {
                           const SizedBox(height: 4),
                           Text('Time: ${m.time} | Entry: ₹${m.entryFee.toStringAsFixed(0)}', style: const TextStyle(color: Colors.white70, fontSize: 11)),
                           const SizedBox(height: 10),
-                          if (m.roomId.isNotEmpty)
+                          if (m.status == 'ONGOING' && m.roomId.isNotEmpty)
                             Container(
                               padding: const EdgeInsets.all(10),
                               decoration: BoxDecoration(color: kBgColor, borderRadius: BorderRadius.circular(10), border: Border.all(color: kGreen.withOpacity(0.6))),
@@ -2709,7 +2726,10 @@ class MyMatchesScreen extends StatelessWidget {
                             Container(
                               padding: const EdgeInsets.all(10),
                               decoration: BoxDecoration(color: kBgColor, borderRadius: BorderRadius.circular(10), border: Border.all(color: kBorderColor)),
-                              child: const Text('Room ID & Password match se pehle yahan mil jayega.', style: TextStyle(color: Colors.white54, fontSize: 11)),
+                              child: Text(
+                                m.status == 'ONGOING' ? 'Room ID abhi set nahi hua hai.' : '🔒 Room ID Locked (Match ONGOING hone par yahan dikhega).',
+                                style: const TextStyle(color: Colors.white54, fontSize: 11),
+                              ),
                             ),
                         ],
                       ),
@@ -3209,6 +3229,51 @@ class _AdminPanelScreenState extends State<AdminPanelScreen>
             ],
           );
         },
+      ),
+    );
+  }
+
+  void _showUserHistoryDialog(Map<String, dynamic> user) {
+    final uid = user['docId'] as String;
+    showDialog(
+      context: context,
+      builder: (ctx) => Dialog(
+        backgroundColor: kCardColor,
+        child: Container(
+          padding: const EdgeInsets.all(16),
+          constraints: const BoxConstraints(maxHeight: 550),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Expanded(child: Text('${user['name']} - History', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 16), overflow: TextOverflow.ellipsis)),
+                  IconButton(icon: const Icon(Icons.close, color: Colors.white54), onPressed: () => Navigator.pop(ctx)),
+                ],
+              ),
+              Text('Phone: ${user['phone']} • FF UID: ${user['ffUid']}', style: const TextStyle(color: Colors.white54, fontSize: 11)),
+              const SizedBox(height: 12),
+              const Text('RECENT TRANSACTIONS', style: TextStyle(color: kPurpleLight, fontWeight: FontWeight.w900, fontSize: 12)),
+              const SizedBox(height: 6),
+              SizedBox(
+                height: 380,
+                width: double.maxFinite,
+                child: FutureBuilder<QuerySnapshot>(
+                  future: appStore._db.collection('transactions').where('authUid', isEqualTo: uid).get(),
+                  builder: (context, snap) {
+                    if (snap.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
+                    if (!snap.hasData || snap.data!.docs.isEmpty) return const Center(child: Text('No transactions found.', style: TextStyle(color: Colors.white54)));
+                    final list = snap.data!.docs.map((d) => WalletTransaction.fromDoc(d)).toList();
+                    list.sort((a, b) => b.timestamp.compareTo(a.timestamp));
+                    return ListView.builder(shrinkWrap: true, itemCount: list.length, itemBuilder: (_, i) => _buildTxTile(list[i]));
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -3740,11 +3805,22 @@ class _AdminPanelScreenState extends State<AdminPanelScreen>
                     Text('Phone: ${u['phone'] ?? ''} • FF UID: ${u['ffUid'] ?? ''}', style: const TextStyle(color: Colors.white70, fontSize: 11)),
                     Text('Played: ${u['playedCount'] ?? 0} • Kills: ${u['userKills'] ?? 0} • Joined: ${u['createdAt'] ?? ''}', style: const TextStyle(color: Colors.white54, fontSize: 10)),
                     const SizedBox(height: 8),
-                    OutlinedButton.icon(
-                      onPressed: () => _showUserAdjustDialog(u),
-                      icon: const Icon(Icons.tune, size: 14),
-                      label: const Text('ADJUST WALLET', style: TextStyle(fontSize: 10)),
-                      style: OutlinedButton.styleFrom(foregroundColor: kBlue, side: const BorderSide(color: kBlue), padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6)),
+                    Row(
+                      children: [
+                        OutlinedButton.icon(
+                          onPressed: () => _showUserHistoryDialog(u),
+                          icon: const Icon(Icons.history, size: 14),
+                          label: const Text('HISTORY', style: TextStyle(fontSize: 10)),
+                          style: OutlinedButton.styleFrom(foregroundColor: kPurpleLight, side: const BorderSide(color: kPurpleLight), padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6)),
+                        ),
+                        const SizedBox(width: 8),
+                        OutlinedButton.icon(
+                          onPressed: () => _showUserAdjustDialog(u),
+                          icon: const Icon(Icons.tune, size: 14),
+                          label: const Text('ADJUST WALLET', style: TextStyle(fontSize: 10)),
+                          style: OutlinedButton.styleFrom(foregroundColor: kBlue, side: const BorderSide(color: kBlue), padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6)),
+                        ),
+                      ],
                     ),
                   ],
                 ),
